@@ -19,7 +19,9 @@ Item {
     required property bool folder
     required property bool multiple
 
-    signal activated()
+    // controlHeld distinguishes the multi-select gesture (Ctrl+click toggles
+    // the tile) from a plain click, which activates the tile at once.
+    signal activated(bool controlHeld)
     signal previewRequested()
 
     readonly property int inset: 6
@@ -134,9 +136,9 @@ Item {
             }
         }
 
-        // Multi-select check bubble.  It is only present when the portal
-        // requested multiple files, so single-file dialogs stay uncluttered.
-        // It stays above the poster.
+        // Multi-select check bubble, shown only when the portal requested
+        // multiple files (Ctrl+click toggles a tile).  It stays above the
+        // poster.
         Rectangle {
             anchors {
                 top: parent.top
@@ -192,7 +194,8 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.activated()
+        onClicked: mouse => root.activated(
+            (mouse.modifiers & Qt.ControlModifier) !== 0)
     }
 
     Component.onCompleted: {

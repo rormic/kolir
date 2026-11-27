@@ -24,7 +24,9 @@ import "../theme"
 // validates the name locally, runs `mkdir` in argv form and then re-reads the
 // folder, entering the created directory in the directory and save modes.
 // Modes:
-//   openFile      choose one file, or several when `multiple` is true
+//   openFile      choose one file, or several when `multiple` is true: a plain
+//                 click opens the tile at once and Ctrl+click toggles it in the
+//                 multi-select set that Open/Enter then confirms
 //   openDirectory choose the current folder
 //   saveFile      choose a folder and a file name
 //   saveFiles     choose a folder for a list of names supplied by the portal
@@ -199,8 +201,12 @@ Scope {
         if (root.mode === "saveFile")
             return nameInput.text.trim() !== ""
                 && !nameInput.text.includes("/");
-        if (root.multiple)
-            return root.checkedCount > 0;
+        if (root.multiple) {
+            if (root.checkedCount > 0)
+                return true;
+            const entry = root.currentEntry();
+            return !!entry && entry.kind === "file";
+        }
         const entry = root.currentEntry();
         return !!entry && entry.kind === "file";
     }
@@ -208,7 +214,10 @@ Scope {
     // Footer count, shared by every mode. Wallpaper mode names the active
     // engine's media instead of "files".
     readonly property string countLabel: {
-        if (root.multiple)
+        // "N selected" only carries information once Ctrl+click picked
+        // something; before that the footer reports the folder like every
+        // other mode.
+        if (root.multiple && root.checkedCount > 0)
             return root.checkedCount + " selected";
         if (root.searchActive) {
             if (root.searchBusy)
@@ -385,7 +394,9 @@ Scope {
             return;
         }
 
-        if (root.multiple) {
+        // The Ctrl+clicked set wins; with nothing checked the highlighted file
+        // is the single selection.
+        if (root.multiple && root.checkedCount > 0) {
             const paths = Object.keys(root.checkedPaths);
             if (paths.length > 0)
                 root.finish(paths);
@@ -1079,7 +1090,7 @@ Scope {
         grid.positionViewAtIndex(index, GridView.Contain);
     }
 
-    function activateEntry(kind, path, index) {
+    function activateEntry(kind, path, index, controlHeld) {
         grid.currentIndex = index;
 
         if (root.wallpaperMode) {
@@ -1115,7 +1126,9 @@ Scope {
             return;
         }
 
-        if (root.multiple) {
+        // A plain click accepts the tile at once; Ctrl+click only adds it to
+        // the multi-select set, which the Open button or Enter then confirms.
+        if (root.multiple && controlHeld === true) {
             root.toggleChecked(path);
             return;
         }
@@ -1124,9 +1137,15 @@ Scope {
     }
 
     function activateCurrent() {
+        // Enter/Goto confirms the Ctrl+clicked set first; with nothing checked
+        // it accepts the highlighted tile like a plain click.
+        if (root.multiple && root.checkedCount > 0) {
+            root.accept();
+            return;
+        }
         const entry = root.currentEntry();
         if (entry)
-            root.activateEntry(entry.kind, entry.path, grid.currentIndex);
+            root.activateEntry(entry.kind, entry.path, grid.currentIndex, false);
     }
 
     function toggleChecked(path) {
@@ -2831,7 +2850,7 @@ Scope {
                                 root.followHover(index);
                         }
 
-                        onActivated: root.activateEntry(kind, path, index)
+                        onActivated: controlHeld => root.activateEntry(kind, path, index, controlHeld)
                     }
                 }
 
@@ -3023,8 +3042,9 @@ Scope {
                                                         ? "[Enter] Save   [Backspace] Up   [Esc] Close"
                                                             + "   [Type] Search   [Ctrl+Shift+N] New folder"
                                                         : root.multiple
-                                                            ? "[Click] Select   [Enter] Open   [Backspace] Up"
-                                                                + "   [Esc] Close   [Type] Search   [Ctrl+Shift+N] New folder"
+                                                            ? "[Click] Open   [Ctrl+Click] Select   [Enter] Open"
+                                                                + "   [Backspace] Up   [Esc] Close   [Type] Search"
+                                                                + "   [Ctrl+Shift+N] New folder"
                                                             : "[Arrows] Select   [Enter] Open   [Backspace] Up"
                                                                 + "   [Esc] Close   [Type] Search   [Ctrl+Shift+N] New folder"
                         color: root.folderError !== "" || root.nameError !== ""
