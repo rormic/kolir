@@ -31,6 +31,10 @@ QtObject {
     property string videoPath: ""
     property bool loaded: false
     property bool switching: false
+    // True while the wallpaper picker is on screen. WallpaperRotationService
+    // reads it so a scheduled change never lands under the pointer while the
+    // user is browsing the grid. FilePicker is the only writer.
+    property bool pickerOpen: false
     // Set on the first load when the saved state is a video; a user switch
     // before the restore timer fires cancels it.
     property bool restorePending: false

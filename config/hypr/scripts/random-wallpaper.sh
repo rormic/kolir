@@ -7,29 +7,18 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 . "$SCRIPT_DIR/lib/awww.sh"
 . "$SCRIPT_DIR/lib/mpvpaper.sh"
 . "$SCRIPT_DIR/lib/wallpaper.sh"
+. "$SCRIPT_DIR/lib/wallpaper-library.sh"
 
-WALLPAPER_DIR="$HOME/Pictures/wallpaper"
-
-list_images() {
-    find "$WALLPAPER_DIR" -type f \
-        \( -name '*.jpg' -o -name '*.jpeg' -o -name '*.png' -o -name '*.gif' \) \
-        2>/dev/null
-}
-
-list_videos() {
-    find "$WALLPAPER_DIR" -type f \
-        \( -name '*.mp4' -o -name '*.webm' -o -name '*.mkv' -o -name '*.mov' \
-        -o -name '*.m4v' -o -name '*.avi' \) 2>/dev/null
-}
+WALLPAPER_DIR=$(kolir_wallpaper_library_dir)
 
 if [ "$(kolir_wallpaper_backend)" = "mpvpaper" ]; then
-    bg=$(list_videos | shuf -n 1)
+    bg=$(kolir_wallpaper_list_videos | shuf -n 1)
     if [ -z "$bg" ]; then
         echo "random-wallpaper.sh: the video backend is active but '$WALLPAPER_DIR' has no videos; falling back to an image" >&2
-        bg=$(list_images | shuf -n 1)
+        bg=$(kolir_wallpaper_list_images | shuf -n 1)
     fi
 else
-    bg=$(list_images | shuf -n 1)
+    bg=$(kolir_wallpaper_list_images | shuf -n 1)
 fi
 
 if [ -z "$bg" ]; then

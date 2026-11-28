@@ -25,7 +25,7 @@ Item {
     implicitWidth: 380
     // Mirrors `appearanceHeight` in SettingsMenu.qml. Tall enough for the
     // resting cards so the page does not open with a sliver of scroll.
-    implicitHeight: 1002
+    implicitHeight: 1176
 
     // Local slider position while dragging or after a wheel change, so the
     // handle follows the pointer without waiting for a regeneration.
@@ -890,6 +890,11 @@ Item {
 
             FrameCard {
                 Layout.fillWidth: true
+            }
+
+            WallpaperRotationCard {
+                Layout.fillWidth: true
+                pageActive: root.active && root.visible
             }
         }
     }

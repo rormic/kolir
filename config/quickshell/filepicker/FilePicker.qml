@@ -285,6 +285,9 @@ Scope {
         root.lastFileDir = root.currentDir;
 
         root.active = true;
+        // Tell WallpaperRotationService to postpone a scheduled change while
+        // the user is browsing the grid.
+        WallpaperService.pickerOpen = true;
         root.resetPreviewQueue();
         // reloadListing stops a worker still scanning the wallpaper grid and
         // starts this request from onExited, so the two lists never mix.
@@ -348,6 +351,7 @@ Scope {
             pathCheckProc.running = false;
         }
         root.active = false;
+        WallpaperService.pickerOpen = false;
         root.checkedPaths = ({});
         root.checkedCount = 0;
         root.resetPreviewQueue();
@@ -460,6 +464,7 @@ Scope {
         root.wallpaperDir = target;
         root.currentDir = target;
         root.active = true;
+        WallpaperService.pickerOpen = true;
         root.resetPreviewQueue();
         root.reloadListing();
 

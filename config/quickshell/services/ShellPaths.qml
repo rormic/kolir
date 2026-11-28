@@ -127,6 +127,13 @@ QtObject {
     //   {"backend":"awww","image":"/…/a.jpg","video":"/…/b.mp4"}
     readonly property string wallpaperState: quickshellCache + "/wallpaper.json"
 
+    // Automatic wallpaper rotation preferences (enabled, interval and the
+    // theme filter), owned by WallpaperRotationService. The shuffle bag and
+    // the dark/light analysis cache live under ~/.cache/kolir and are written
+    // only by rotate-wallpaper.sh.
+    readonly property string wallpaperRotationState: quickshellCache
+        + "/wallpaper-rotation.json"
+
     // Clipboard helpers bundled inside the shell config.
     readonly property string cliphistStore: Quickshell.shellPath("scripts/cliphist-store.py")
     readonly property string cliphistWatch: Quickshell.shellPath("scripts/cliphist-watch.sh")

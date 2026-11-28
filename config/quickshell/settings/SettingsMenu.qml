@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell.Io
 import "../bar/components"
 import "../theme"
@@ -33,8 +34,9 @@ EmbeddedSheet {
     // actions + network list + the collapsed VPN card), so it does not open
     // with a sliver of scroll (mirrors InternetPage.implicitHeight).
     readonly property int internetHeight: 616
-    // Mirrors AppearancePage.implicitHeight.
-    readonly property int appearanceHeight: 1002
+    // Mirrors AppearancePage.implicitHeight (the palette, scheme, contrast and
+    // mode cards, the screen frame previews and the rotation card).
+    readonly property int appearanceHeight: 1176
     // Mirrors FontsPage.implicitHeight. The font list scrolls inside the page,
     // so the sheet only needs room for the two font cards and Obsidian card.
     readonly property int fontsHeight: 560
@@ -54,18 +56,27 @@ EmbeddedSheet {
         ? Math.max(root.heightForPage(root.page), root.heightForPage(root.incomingPage))
         : root.heightForPage(root.page)
 
+    // A page taller than the screen would have its last card clipped: the
+    // popout cannot scroll as a whole. Every page keeps its intrinsic height
+    // on a 1440p display (the target machine) and scrolls inside its own
+    // Flickable only on shorter screens.
+    readonly property int screenHeight: Screen.height > 0 ? Screen.height : 1440
+    readonly property int maxSheetHeight: Math.max(
+        root.mainHeight, root.screenHeight - Dimensions.bar.height - 8)
+
     function heightForPage(name) {
+        let height = root.mainHeight;
         if (name === "bluetooth")
-            return bluetoothHeight;
-        if (name === "internet")
-            return internetHeight;
-        if (name === "appearance")
-            return appearanceHeight;
-        if (name === "fonts")
-            return fontsHeight;
-        if (name === "calendar")
-            return calendarHeight;
-        return mainHeight;
+            height = root.bluetoothHeight;
+        else if (name === "internet")
+            height = root.internetHeight;
+        else if (name === "appearance")
+            height = root.appearanceHeight;
+        else if (name === "fonts")
+            height = root.fontsHeight;
+        else if (name === "calendar")
+            height = root.calendarHeight;
+        return Math.min(height, root.maxSheetHeight);
     }
 
     // Shared-axis geometry for one page. Both pages stay laid out at their
