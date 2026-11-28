@@ -49,6 +49,18 @@ Item {
         return device.description;
     }
 
+    // The mixer works on application groups, so a row's key is resolved to the
+    // group's current stream indices at write time. A stream that opened or
+    // closed since the row was painted is therefore included or excluded.
+    function streamIndices(key) {
+        const groups = AudioService.streamGroups;
+        for (let i = 0; i < groups.length; i++) {
+            if (groups[i].key === key)
+                return groups[i].indices;
+        }
+        return [];
+    }
+
     // PipeWire puts the actual codec in the profile description
     // ("... (A2DP Sink, codec AAC)"); the bare "a2dp-sink" profile is AAC,
     // not a generic auto mode. Fall back to the profile-name suffix.
@@ -190,6 +202,18 @@ Item {
                 onVolumeDragStarted: value => AudioService.setInputVolume(value)
                 onVolumeDragUpdated: value => AudioService.setInputVolume(value)
                 onVolumeWheelMoved: value => AudioService.setInputVolume(value)
+            }
+
+            // ── Application mixer ─────────────────────────────────────────────
+            // One row per application (browser tabs fold into one), hidden
+            // while nothing is playing. The section caps its own viewport at
+            // three rows and still contributes to contentHeight.
+            AudioStreamList {
+                onMuteClicked: key => AudioService.toggleStreamMute(root.streamIndices(key))
+                onVolumeMoved: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)
+                onVolumeDragStarted: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)
+                onVolumeDragUpdated: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)
+                onVolumeWheelMoved: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)
             }
 
             // ── Device lists ──────────────────────────────────────────────────

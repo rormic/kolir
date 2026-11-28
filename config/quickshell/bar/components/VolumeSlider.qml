@@ -152,6 +152,9 @@ Item {
         enabled: slider.interactive
         hoverEnabled: true
         cursorShape: slider.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
+        // A slider inside a Flickable (the settings pages, the mixer rows) must
+        // keep the drag itself instead of letting the ancestor scroll.
+        preventStealing: true
 
         // Convert pointer X to a value using the handle's travel range, so
         // the handle center follows the cursor at both ends.

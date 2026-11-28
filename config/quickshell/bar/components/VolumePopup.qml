@@ -94,6 +94,17 @@ EmbeddedSheet {
         function close(): void {
             root.close();
         }
+
+        // Assertable snapshot of the mixer, in the same spirit as
+        // `frame status`: open state plus the grouped app and raw stream
+        // counts the Applications section is rendering.
+        function status(): string {
+            return JSON.stringify({
+                open: root.opened,
+                apps: AudioService.streamGroups.length,
+                streams: AudioService.streams.length
+            });
+        }
     }
 
     ColumnLayout {

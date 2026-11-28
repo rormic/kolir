@@ -121,60 +121,15 @@ Rectangle {
                 elide: Text.ElideRight
             }
 
-            Rectangle {
-                id: muteButton
-
-                property bool hovered: false
-
+            MuteButton {
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
                 Layout.alignment: Qt.AlignVCenter
-                radius: Dimensions.radius.full
-                color: Colors.surfaceContainerLowest
-                border.width: 1
-                border.color: root.deviceMuted
-                    ? Colors.withAlpha(Colors.error, 0.7)
-                    : muteButton.hovered
-                        ? Colors.withAlpha(Colors.primary, 0.6)
-                        : Colors.withAlpha(Colors.outlineVariant, 0.35)
-                opacity: root.device ? 1.0 : 0.45
-
-                Behavior on color {
-                    ColorAnimation {
-                        duration: Motion.color
-                        easing.type: Easing.Bezier
-                        easing.bezierCurve: Motion.standardDecelerateCurve
-                    }
-                }
-                Behavior on border.color {
-                    ColorAnimation {
-                        duration: Motion.color
-                        easing.type: Easing.Bezier
-                        easing.bezierCurve: Motion.standardDecelerateCurve
-                    }
-                }
-
-                StateLayer {
-                    shown: muteButton.hovered
-                    strength: 0.16
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: root.deviceMuted ? root.mutedIcon : root.normalIcon
-                    color: root.deviceMuted ? Colors.error : Colors.onSurface
-                    font.family: Typography.iconFont
-                    font.pixelSize: Dimensions.icon.small + 2
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    enabled: !!root.device
-                    cursorShape: Qt.PointingHandCursor
-                    onContainsMouseChanged: muteButton.hovered = containsMouse
-                    onClicked: root.muteClicked()
-                }
+                muted: root.deviceMuted
+                interactive: !!root.device
+                mutedIcon: root.mutedIcon
+                normalIcon: root.normalIcon
+                onClicked: root.muteClicked()
             }
         }
 

@@ -24,6 +24,13 @@ QtObject {
     // switched with pactl set-card-profile.
     property var cards: []
 
+    // Playback streams from `pactl list sink-inputs`, as parsed. `streamGroups`
+    // is the derived mixer view the sound sheet renders: one row per
+    // application, so a browser with several tabs is one entry instead of five.
+    // It stays a binding so a subscriber refresh repaints the rows.
+    property var streams: []
+    readonly property var streamGroups: AudioParser.streamGroups(root.streams)
+
     readonly property var activeSink: root.sinks.find(s => s.isDefault)
     readonly property var activeSource: root.sources.find(s => s.isDefault)
 
@@ -41,6 +48,10 @@ QtObject {
     property string pendingOutputSink: ""
     property real pendingInputVolume: -1
     property string pendingInputSource: ""
+    // Per-stream writes from the application mixer: index -> percent. One
+    // timer flushes the map, so dragging a group slider coalesces into a
+    // handful of pactl calls instead of one process per pointer pixel.
+    property var pendingStreamVolumes: ({})
     // Whether the action now running must be followed by a pactl re-read.
     // Set per queue entry; volume/mute writes clear it (the subscriber
     // reports them), default/route/profile switches set it.
@@ -92,6 +103,25 @@ QtObject {
         }
     }
 
+    property Timer streamVolumeTimer: Timer {
+        id: streamVolumeTimer
+        interval: 40
+        repeat: true
+        onTriggered: {
+            const pending = root.pendingStreamVolumes;
+            const indices = Object.keys(pending);
+            if (indices.length === 0) {
+                streamVolumeTimer.running = false;
+                return;
+            }
+
+            root.pendingStreamVolumes = ({});
+            for (const index of indices)
+                root.enqueueCommand(["pactl", "set-sink-input-volume",
+                    index, pending[index] + "%"]);
+        }
+    }
+
     // Pure parsing helpers live in audio/AudioParser.js. These wrappers keep
     // the service API (and the JSON guards with their diagnostics) intact.
     function clampPercent(value) {
@@ -133,6 +163,26 @@ QtObject {
             return null;
 
         return AudioParser.devicesFromList(parsed, kind);
+    }
+
+    function parseStreams(text) {
+        // Same guard as parseDevices: pactl prints nothing when the server
+        // refuses clients, so keep the previous list instead of clearing it.
+        const raw = text.trim();
+        if (!raw)
+            return null;
+
+        let parsed;
+        try {
+            parsed = JSON.parse(raw);
+        } catch (err) {
+            console.warn("AudioService: failed to parse streams", err);
+            return null;
+        }
+        if (!Array.isArray(parsed))
+            return null;
+
+        return AudioParser.streamsFromList(parsed);
     }
 
     function parseCards(text) {
@@ -287,6 +337,8 @@ QtObject {
             defaultProc.running = true;
         if (!cardProc.running)
             cardProc.running = true;
+        if (!streamProc.running)
+            streamProc.running = true;
     }
 
     function enqueueCommand(command, refreshAfter) {
@@ -394,6 +446,38 @@ QtObject {
             root.toggleMuteForDevice("source", source.name);
     }
 
+    // ── Application mixer ───────────────────────────────────────────────────
+    // The sound sheet works on a group of sink-inputs (one application), so
+    // these take the group's indices and apply the same value to each stream.
+    function setStreamVolume(indices, percent) {
+        if (!Array.isArray(indices) || indices.length === 0)
+            return;
+
+        const value = root.clampPercent(percent);
+        const pending = root.pendingStreamVolumes;
+        for (const index of indices)
+            pending[index] = value;
+        if (!streamVolumeTimer.running)
+            streamVolumeTimer.running = true;
+    }
+
+    // A group toggles as one control: an all-muted group unmutes every stream,
+    // and an unmuted or mixed group mutes them all. A plain per-stream toggle
+    // would leave a mixed group mixed (it would just swap which streams are
+    // muted), so the target is resolved here instead.
+    function toggleStreamMute(indices) {
+        if (!Array.isArray(indices) || indices.length === 0)
+            return;
+
+        const allMuted = indices.every(index => {
+            const stream = root.streams.find(s => s.index === index);
+            return stream ? stream.muted : true;
+        });
+        const target = allMuted ? "0" : "1";
+        for (const index of indices)
+            root.enqueueCommand(["pactl", "set-sink-input-mute", index, target]);
+    }
+
     // Keep the old API working (bar scroll / shortcuts). It still targets the
     // default sink with a 5% step, matching previous behavior.
     function toggleMute() {
@@ -420,6 +504,8 @@ QtObject {
 
     // Live PipeWire/PulseAudio events. Any relevant object change schedules a
     // coalesced refresh; we don't spawn a process per event.
+    // `Event 'change' on sink-input #N` (the application mixer's volume/mute
+    // writes) contains "sink", so stream writes need no forced refresh either.
     // Обгортка pactl-subscribe.sh зупиняє підписника, що лишився від
     // попереднього запуску Quickshell, інакше кожен рестарт додавав би ще одне
     // клієнтське підключення до pipewire-pulse.
@@ -473,6 +559,20 @@ QtObject {
                 const cards = root.parseCards(text);
                 if (cards)
                     root.cards = cards;
+            }
+        }
+    }
+
+    // Playback streams for the application mixer. Kept separate from the sink
+    // list: it is the only source of per-application levels.
+    property Process streamProc: Process {
+        command: ["pactl", "-f", "json", "list", "sink-inputs"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const streams = root.parseStreams(text);
+                if (streams)
+                    root.streams = streams;
             }
         }
     }

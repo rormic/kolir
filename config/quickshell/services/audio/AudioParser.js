@@ -79,6 +79,79 @@ function devicesFromList(parsed, kind) {
     return devices;
 }
 
+// ── Playback streams (application mixer) ────────────────────────────────────
+
+// Which application a sink-input belongs to. Browser tabs each open their own
+// stream, so `application.name` is the grouping key that turns five Zen tabs
+// into one row; the binary and the media title are only fallbacks for clients
+// that do not name themselves.
+function streamAppName(entry) {
+    const props = (entry && entry.properties) || {};
+    return props["application.name"]
+        || props["application.process.binary"]
+        || props["media.name"]
+        || "Unknown application";
+}
+
+function streamsFromList(parsed) {
+    return parsed.map(entry => {
+        const props = (entry && entry.properties) || {};
+        return {
+            index: entry.index,
+            appName: streamAppName(entry),
+            binary: props["application.process.binary"] || "",
+            mediaName: props["media.name"] || "",
+            iconName: props["application.icon_name"] || "",
+            channels: channelList(entry.volume),
+            muted: !!entry.mute,
+            corked: !!entry.corked
+        };
+    });
+}
+
+// One row per application, first-seen order. `volume` is the rounded average of
+// the group's streams (they normally share a level, so the average is stable),
+// while `muted`/`corked` are only true when every stream in the group is.
+function streamGroups(streams) {
+    const groups = [];
+    const byKey = new Map();
+
+    for (const stream of streams) {
+        const key = stream.appName;
+        let group = byKey.get(key);
+        if (!group) {
+            group = {
+                key: key,
+                appName: key,
+                iconName: "",
+                mediaName: "",
+                count: 0,
+                indices: [],
+                volume: 0,
+                muted: true,
+                corked: true
+            };
+            byKey.set(key, group);
+            groups.push(group);
+        }
+
+        group.count += 1;
+        group.indices.push(stream.index);
+        group.volume += volumePercent(stream);
+        group.muted = group.muted && stream.muted;
+        group.corked = group.corked && stream.corked;
+        if (!group.iconName && stream.iconName)
+            group.iconName = stream.iconName;
+        if (!group.mediaName && stream.mediaName)
+            group.mediaName = stream.mediaName;
+    }
+
+    for (const group of groups)
+        group.volume = clampPercent(group.volume / group.count);
+
+    return groups;
+}
+
 function cardsFromList(parsed) {
     const cards = [];
     for (let i = 0; i < parsed.length; i++) {
