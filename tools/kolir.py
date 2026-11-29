@@ -98,9 +98,15 @@ OPTIONAL_CHECKS = (
     (("kdeconnect-indicator", "kdeconnect-cli"), "KDE Connect indicator", "kdeconnect"),
 )
 
-# Optional packages that only the AUR provides; everything else in
-# OPTIONAL_CHECKS is in the official repositories.
-AUR_ONLY_OPTIONAL = {"wl-screenrec", "mocu-xcursor", "mpvpaper"}
+# Optional packages that only the AUR provides; the rest of OPTIONAL_CHECKS and
+# the font packages below are in the official repositories.
+AUR_ONLY_OPTIONAL = {
+    "wl-screenrec",
+    "mocu-xcursor",
+    "mpvpaper",
+    "ttf-google-sans",
+    "ttf-google-sans-code-nf",
+}
 
 # Optional Python modules (not commands) used by the portal file picker and
 # the exact Bluetooth headset battery reader.
@@ -108,6 +114,45 @@ PYTHON_OPTIONAL_CHECKS = (
     ("dbus", "portal file picker and headset battery", "python-dbus"),
     ("gi", "portal file picker and headset battery", "python-gobject"),
 )
+
+# Fonts and icon themes the shell asks for by name. Fontconfig can resolve a
+# family that pacman does not own (a face dropped into ~/.local/share/fonts),
+# so presence is detected through `fc-match` instead of `pacman -Q`; a family
+# may also be provided by more than one package. The last field is the doctor
+# hint, formatted with the package names. Google Sans Flex has no distro
+# package at all: it is installed by hand or replaced in Settings → Fonts, so it
+# must never be offered for installation.
+FONT_CHECKS = (
+    (
+        "Google Sans",
+        "bar interface font",
+        ("ttf-google-sans",),
+        "install {packages}, or pick another family in Settings → Fonts",
+    ),
+    (
+        "Google Sans Flex",
+        "launcher and lock-screen font",
+        (),
+        "it has no distro package; install it by hand or pick another family "
+        "in Settings → Fonts",
+    ),
+    (
+        "Material Symbols Rounded",
+        "bar and launcher icons",
+        ("ttf-material-symbols-variable",),
+        "install {packages} so the icons render as glyphs instead of words",
+    ),
+    (
+        "Google Sans Code NF",
+        "terminal font",
+        ("ttf-googlesanscode-nerd", "ttf-google-sans-code-nf"),
+        "install {packages}, or pick another family in Settings → Fonts",
+    ),
+)
+
+# The Papirus icon theme is a directory, not a font, and may be user-installed
+# like a font can be.
+PAPIRUS_ICON_ROOTS = (Path("/usr/share/icons"), Path("/usr/local/share/icons"))
 
 # NetworkManager VPN plugins are files, not commands: the OpenVPN plugin is
 # what makes importing an .ovpn profile possible, so `doctor` reports it like
@@ -1397,6 +1442,50 @@ def openvpn_plugin_installed() -> bool:
         return False
 
 
+def fontconfig_available() -> bool:
+    return shutil.which("fc-match") is not None
+
+
+def _fontconfig_family_key(name: str) -> str:
+    """Compare family names the way fontconfig does: ignoring case and blanks."""
+    return "".join(char for char in name.casefold() if char.isalnum())
+
+
+def font_family_installed(family: str) -> bool:
+    """Whether fontconfig resolves `family` to itself and not to a fallback.
+
+    `fc-match` always answers with some face, so only its exit status says
+    nothing; the resolved family list has to contain the requested name. Every
+    comma-separated alias counts, because a font can list several (the Nerd
+    Font build answers with "GoogleSansCode Nerd Font,GoogleSansCode NF"). The
+    comparison is exact after normalisation, which keeps "Google Sans" from
+    matching "Google Sans Flex" or "Google Sans Code NF".
+    """
+    fc_match = shutil.which("fc-match")
+    if not fc_match:
+        return False
+    try:
+        result = subprocess.run(
+            [fc_match, "-f", "%{family}", family],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if result.returncode != 0:
+        return False
+    wanted = _fontconfig_family_key(family)
+    resolved = (result.stdout or "").split(",")
+    return any(_fontconfig_family_key(name) == wanted for name in resolved)
+
+
+def papirus_icon_theme_installed() -> bool:
+    return any((root / "Papirus").is_dir() for root in PAPIRUS_ICON_ROOTS) or (
+        data_home() / "icons/Papirus"
+    ).is_dir()
+
+
 def missing_optional_packages() -> list[tuple[str, str]]:
     """Packages behind the optional tools that are not installed right now."""
     missing: list[tuple[str, str]] = []
@@ -1411,6 +1500,21 @@ def missing_optional_packages() -> list[tuple[str, str]]:
             continue
         seen.add(package)
         missing.append((package, purpose))
+    if fontconfig_available():
+        for family, purpose, packages, _ in FONT_CHECKS:
+            if not packages or font_family_installed(family):
+                continue
+            # Install one provider per family; the other entries are
+            # alternatives that `doctor` names but `setup` must not install
+            # next to it.
+            for package in packages[:1]:
+                if package in seen:
+                    continue
+                seen.add(package)
+                missing.append((package, purpose))
+    if "papirus-icon-theme" not in seen and not papirus_icon_theme_installed():
+        seen.add("papirus-icon-theme")
+        missing.append(("papirus-icon-theme", "tray and application icons"))
     if "mocu-xcursor" not in seen and not mocu_cursor_installed():
         missing.append(("mocu-xcursor", "cursor theme named in user.lua"))
     if "networkmanager-openvpn" not in seen and not openvpn_plugin_installed():
@@ -1581,6 +1685,40 @@ def check_commands(report: Report) -> None:
         report.note(
             "install the optional packages with 'kolir setup --optional': "
             + " ".join(package for package, _ in missing)
+        )
+
+
+def check_fonts(report: Report) -> None:
+    """Report the fonts and icon theme the shell asks for; warnings only.
+
+    The desktop still runs without them (icons fall back to words and the
+    launcher/lock screen to an arbitrary sans), so none of this is an error.
+    """
+    step("Fonts")
+    if fontconfig_available():
+        for family, purpose, packages, hint in FONT_CHECKS:
+            if font_family_installed(family):
+                report.ok(f"{family} ({purpose})")
+                continue
+            names = " or ".join(
+                f"{package} (AUR)" if package in AUR_ONLY_OPTIONAL else package
+                for package in packages
+            )
+            report.warn(
+                f"{family} is missing ({purpose}); "
+                + hint.format(packages=names)
+            )
+    else:
+        report.note(
+            "fontconfig (fc-match) is missing; cannot check the shell fonts"
+        )
+
+    if papirus_icon_theme_installed():
+        report.ok("Papirus icon theme (tray and application icons)")
+    else:
+        report.warn(
+            "Papirus icon theme is missing (optional, papirus-icon-theme); "
+            "tray and application icons fall back to another theme"
         )
 
 
@@ -2190,6 +2328,7 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     print(f"version: {version_string(root)}")
 
     check_commands(report)
+    check_fonts(report)
     check_deployment(report, root)
     check_portal(report, root)
     check_matugen_config(report)

@@ -26,10 +26,16 @@ directory.
   headset battery and the portal file picker), `hyprpicker`, `zenity`,
   `nautilus`,
   `playerctl` (media keys), the `mocu-xcursor` theme, and KDE Connect.
-- Fonts/icons used by the bar: Google Sans Code Nerd, DejaVu, Material Symbols,
-  and Papirus. Settings → Fonts can replace the interface and terminal families
-  (the bar, launcher, Foot and Obsidian; the lock screen deliberately keeps
-  Google Sans Flex), and `fc-list` from fontconfig supplies the installed list.
+- Fonts/icons: `ttf-google-sans` (AUR; bar interface),
+  `ttf-material-symbols-variable` (official; bar and launcher icons as Material
+  Symbols Rounded ligatures), `ttf-googlesanscode-nerd` (official; terminal) or
+  `ttf-google-sans-code-nf` (AUR; the same terminal family), and
+  `papirus-icon-theme` (official; tray and application icons). Foot falls back
+  to DejaVu. Google Sans Flex (launcher and lock screen) has no package: install
+  it by hand or pick another family in Settings → Fonts, which can replace the
+  interface and terminal families (the bar, launcher, Foot and Obsidian; the
+  lock screen deliberately keeps Google Sans Flex). `fc-list` from fontconfig
+  supplies the installed list.
 
 `kolir doctor` reports missing required tools as errors and missing optional
 tools as warnings. `kolir setup` offers to install the optional packages (and
