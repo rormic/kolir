@@ -24,7 +24,7 @@ instance that imports the real components.
 ## Skeleton
 
 ```sh
-root=/home/sakura/Projects/qml/kolir
+root="${KOLIR_ROOT:-$(git rev-parse --show-toplevel)}"
 tc=/tmp/opencode/kolir-probe
 rm -rf "$tc"; mkdir -p "$tc/home"
 
