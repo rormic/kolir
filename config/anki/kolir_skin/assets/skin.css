@@ -1,0 +1,538 @@
+/* ==========================================================================
+   kolir skin — shape, motion and component rules for Anki's webviews.
+
+   __init__.py injects this file *after* Anki's bundled stylesheets and its
+   dynamic :root block, so equal-specificity rules here win and the palette
+   custom properties are already in scope.
+
+   Two rules of engagement:
+
+   * Every selector targets Anki's semantic markup (`.deck`, `#qa`, `.hitem`,
+     `button[data-ease]`), never a generated class, so an Anki update degrades
+     the look instead of hiding the UI.
+   * Card content belongs to the note type. This file styles the chrome around
+     it — the deck list, the toolbars, the answer bar, the editors — and only
+     touches `#qa` for padding. Note-type `.card` CSS keeps its own background,
+     font and colours.
+   ========================================================================== */
+
+/* ── tokens ─────────────────────────────────────────────────────────────── */
+
+/* Doubled pseudo-class on purpose: see palette.css_text() — Anki ships these
+   same tokens as `:root.night-mode`, which outranks a plain `:root`. */
+:root:root {
+    --border-radius: 10px;
+    --border-radius-medium: 16px;
+    --border-radius-large: 999px;
+    --transition: 160ms;
+    --transition-medium: 220ms;
+    --transition-slow: 320ms;
+    --blur: 0px;
+    --kolir-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ── base ───────────────────────────────────────────────────────────────── */
+
+html,
+body {
+    font-family: var(--kolir-font), sans-serif;
+}
+
+body,
+body.nightMode {
+    background-color: var(--canvas);
+    color: var(--fg);
+}
+
+::selection {
+    background: var(--kolir-primary);
+    color: var(--kolir-on-primary);
+}
+
+a {
+    color: var(--fg-link);
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+html body:not(.isMac)::-webkit-scrollbar,
+html body:not(.isMac) *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+}
+
+html body:not(.isMac)::-webkit-scrollbar-thumb,
+html body:not(.isMac) *::-webkit-scrollbar-thumb {
+    background: var(--kolir-outline-variant);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+    min-height: 36px;
+}
+
+html body:not(.isMac)::-webkit-scrollbar-thumb:hover,
+html body:not(.isMac) *::-webkit-scrollbar-thumb:hover {
+    background: var(--kolir-outline);
+    background-clip: padding-box;
+}
+
+html body:not(.isMac)::-webkit-scrollbar-track,
+html body:not(.isMac)::-webkit-scrollbar-corner,
+html body:not(.isMac) *::-webkit-scrollbar-track,
+html body:not(.isMac) *::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* ── buttons ────────────────────────────────────────────────────────────── */
+
+button {
+    -webkit-appearance: none;
+    appearance: none;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--fg);
+    background: var(--kolir-surface-container-high);
+    border: 0;
+    border-radius: var(--border-radius-large);
+    padding: 8px 18px;
+    box-shadow: none;
+    transition:
+        background var(--transition) var(--kolir-ease),
+        color var(--transition) var(--kolir-ease);
+}
+
+button:hover {
+    background: color-mix(in srgb, var(--kolir-on-surface) 10%, var(--kolir-surface-container-high));
+    border: 0;
+    box-shadow: none;
+}
+
+button:active {
+    background: color-mix(in srgb, var(--kolir-on-surface) 16%, var(--kolir-surface-container-high));
+    box-shadow: none;
+}
+
+button:focus-visible {
+    outline: 2px solid var(--kolir-primary);
+    outline-offset: 2px;
+}
+
+button[disabled],
+button[disabled]:hover {
+    color: var(--fg-disabled);
+    background: color-mix(in srgb, var(--kolir-on-surface) 8%, transparent);
+    box-shadow: none;
+}
+
+.fancy button,
+.fancy button:hover,
+.fancy button:active {
+    box-shadow: none;
+}
+
+/* ── deck browser ───────────────────────────────────────────────────────── */
+
+/* The deck list and the overview wrap their content in a bare <center>; the
+   bottom bars use <center id=outer>, which keeps its own rules. Body margins
+   stay as Anki sets them — the toolbar webviews rely on `body{margin:0}`. */
+body > center:not(#outer) {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 984px;
+    margin: 0 auto;
+    padding: 0 12px 32px;
+}
+
+body table {
+    padding: 0;
+    border-collapse: separate;
+    border-spacing: 0 3px;
+    width: 100%;
+}
+
+body.fancy table,
+body.fancy table:hover {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+body th {
+    padding: 0 12px 8px;
+    border: 0;
+    color: var(--fg-subtle);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-align: end;
+}
+
+body th:first-child {
+    text-align: start;
+}
+
+body.fancy tr.deck td {
+    padding: 11px 12px;
+    border: 0;
+    background: var(--kolir-surface-container);
+    transition: background var(--transition) var(--kolir-ease);
+}
+
+body.fancy tr.deck td:first-child {
+    border-radius: 16px 0 0 16px;
+    padding-inline-start: 16px;
+}
+
+body.fancy tr.deck td:last-child {
+    border-radius: 0 16px 16px 0;
+    padding-inline-end: 8px;
+}
+
+body.fancy tr.deck:hover:not(.top-level-drag-row) td {
+    background: color-mix(in srgb, var(--kolir-on-surface) 6%, var(--kolir-surface-container));
+}
+
+body.fancy tr.deck.current td {
+    background: var(--kolir-secondary-container);
+}
+
+body.fancy tr.deck.current:hover td {
+    background: color-mix(in srgb, var(--kolir-on-surface) 6%, var(--kolir-secondary-container));
+}
+
+body.fancy tr.deck.current td:first-child {
+    box-shadow: inset 3px 0 0 var(--kolir-primary);
+}
+
+body.fancy tr.deck.drag-hover td {
+    background: color-mix(in srgb, var(--kolir-primary) 14%, var(--kolir-surface-container));
+}
+
+a.deck {
+    color: var(--fg);
+    font-weight: 500;
+}
+
+a.deck:hover {
+    text-decoration: none;
+}
+
+.decktd {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.collapse {
+    color: var(--fg-subtle);
+    font-weight: 600;
+}
+
+td[align="end"] > span[class$="-count"] {
+    display: inline-block;
+    min-width: 2.2em;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 16%, transparent);
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+td[align="end"] > .zero-count {
+    background: transparent;
+    color: var(--fg-faint);
+    font-weight: 400;
+}
+
+.gears {
+    opacity: 0.45;
+    padding: 2px;
+    border-radius: 6px;
+    transition:
+        opacity var(--transition) var(--kolir-ease),
+        background var(--transition) var(--kolir-ease);
+}
+
+.gears:hover {
+    opacity: 1;
+    background: var(--kolir-hover);
+}
+
+.nightMode .gears {
+    filter: invert(180);
+}
+
+#studiedToday {
+    margin: 18px 0 0;
+    color: var(--fg-subtle);
+    font-size: 13px;
+}
+
+/* ── overview ───────────────────────────────────────────────────────────── */
+
+h3 {
+    margin: 0 0 10px;
+    font-size: 21px;
+    font-weight: 600;
+    color: var(--fg);
+}
+
+.descfont {
+    padding: 14px 18px;
+    border-radius: var(--border-radius-medium);
+    background: var(--kolir-surface-container);
+    color: var(--fg-subtle);
+    font-size: 14px;
+}
+
+.descmid {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 520px;
+    margin: 12px auto;
+}
+
+.dyn {
+    color: var(--kolir-tertiary);
+}
+
+#study {
+    color: var(--kolir-on-primary);
+    background: var(--kolir-primary);
+    border: 0;
+    border-radius: var(--border-radius-large);
+    padding: 14px 40px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+#study:hover {
+    background: color-mix(in srgb, var(--kolir-on-primary) 8%, var(--kolir-primary));
+}
+
+#study:active {
+    background: color-mix(in srgb, var(--kolir-on-primary) 14%, var(--kolir-primary));
+}
+
+/* ── top toolbar ────────────────────────────────────────────────────────── */
+
+body.fancy .toolbar,
+body.fancy:not(.flat) .toolbar {
+    padding: 4px;
+    border-radius: var(--border-radius-medium);
+    background: var(--kolir-surface-container-high);
+    backdrop-filter: none;
+    box-shadow: none;
+    transition: none;
+}
+
+body.fancy .toolbar:hover,
+body.fancy:not(.flat) .toolbar:hover {
+    box-shadow: none;
+}
+
+body.fancy .toolbar .hitem,
+body.fancy:not(.flat) .toolbar .hitem {
+    border: 0;
+    border-radius: 12px;
+    padding: 6px 14px;
+    color: var(--fg-subtle);
+    background: transparent;
+    font-weight: 500;
+    transition:
+        background var(--transition) var(--kolir-ease),
+        color var(--transition) var(--kolir-ease);
+}
+
+body.fancy .toolbar .hitem:hover,
+body.fancy:not(.flat) .toolbar .hitem:hover {
+    border: 0;
+    background: var(--kolir-hover);
+    color: var(--fg);
+    text-decoration: none;
+}
+
+body.fancy .toolbar .hitem:active,
+body.fancy:not(.flat) .toolbar .hitem:active {
+    background: var(--kolir-press);
+    box-shadow: none;
+}
+
+body.fancy .toolbar .hitem:first-child {
+    padding-inline-start: 14px;
+}
+
+body.fancy .toolbar .hitem:last-child {
+    padding-inline-end: 14px;
+}
+
+body.fancy:not(.flat) .toolbar .hitem[disabled],
+body.fancy:not(.flat) .toolbar .hitem[disabled]:hover {
+    background: transparent;
+    color: var(--fg-disabled);
+}
+
+.hitem:focus {
+    outline: 0;
+}
+
+/* ── bottom bar ─────────────────────────────────────────────────────────── */
+
+#header {
+    padding: 8px 12px;
+    border: 0;
+}
+
+#outer {
+    padding: 8px 16px 14px;
+    border-top: 1px solid var(--kolir-outline-variant);
+    background: var(--canvas);
+}
+
+#innertable {
+    max-width: 960px;
+    margin: 0 auto;
+}
+
+#middle {
+    vertical-align: middle;
+}
+
+/* ── reviewer ───────────────────────────────────────────────────────────── */
+
+#qa {
+    box-sizing: border-box;
+    padding: 0 20px;
+}
+
+button[data-ease] {
+    min-width: 104px;
+    margin: 4px;
+    padding: 11px 20px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--kolir-on-primary-container);
+    background: var(--kolir-secondary-container);
+}
+
+button[data-ease]:hover {
+    background: color-mix(in srgb, var(--kolir-on-surface) 10%, var(--kolir-secondary-container));
+}
+
+#defease {
+    color: var(--kolir-on-primary);
+    background: var(--kolir-primary);
+}
+
+#defease:hover {
+    background: color-mix(in srgb, var(--kolir-on-primary) 10%, var(--kolir-primary));
+}
+
+#ansbut {
+    min-width: 220px;
+    padding: 13px 44px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--kolir-on-primary);
+    background: var(--kolir-primary);
+}
+
+#ansbut:hover {
+    background: color-mix(in srgb, var(--kolir-on-primary) 8%, var(--kolir-primary));
+}
+
+.stattxt {
+    color: var(--fg-subtle);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+button[data-ease] .nobold,
+button[data-ease] .stattxt {
+    display: block;
+    margin-top: 2px;
+    color: var(--fg-subtle);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+button[data-ease]#defease .nobold,
+button[data-ease]#defease .stattxt {
+    color: var(--kolir-on-primary);
+    opacity: 0.75;
+}
+
+td.stat button {
+    background: transparent;
+    color: var(--fg-subtle);
+    padding: 10px 14px;
+    font-weight: 500;
+}
+
+td.stat button:hover {
+    background: var(--kolir-hover);
+    color: var(--fg);
+}
+
+td.stat button:active {
+    background: var(--kolir-press);
+}
+
+/* ── editors and misc webviews ──────────────────────────────────────────── */
+
+[contenteditable="true"] {
+    outline: none;
+}
+
+[contenteditable="true"]:focus {
+    box-shadow: inset 0 0 0 2px var(--kolir-primary);
+    border-radius: 10px;
+}
+
+code,
+pre,
+kbd,
+samp {
+    font-family: var(--kolir-mono-font), monospace;
+}
+
+pre {
+    padding: 12px 14px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    background: var(--canvas-code);
+}
+
+input,
+select,
+textarea {
+    font-family: inherit;
+    color: var(--fg);
+    background: var(--canvas-inset);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px 10px;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: var(--kolir-primary);
+    box-shadow: 0 0 0 1px var(--kolir-primary);
+}
+
+hr {
+    height: 1px;
+    border: 0;
+    margin: 16px 0;
+    background: var(--border-subtle);
+}

@@ -59,6 +59,7 @@ Useful options:
 | `--force` | Recreate managed symlinks/files even when they look correct |
 | `--yes` | Skip the confirmation and the interactive Obsidian question |
 | `--zsh` | Link `~/.zshrc` and the `dice` Oh My Zsh theme (off by default) |
+| `--anki` | Link the kolir skin add-on into Anki's `addons21` folder (off by default) |
 | `--obsidian PATH` | Enable Obsidian theming for a vault or an explicit `.css` file |
 | `--obsidian-output FILE` | Enable Obsidian theming writing to `FILE` |
 | `--no-obsidian` | Leave Obsidian theming untouched |
@@ -81,6 +82,8 @@ What it creates:
   `~/.config/foot/font.ini` (Settings → Fonts).
 - `<root>/.version`, used by `kolir version` and the auto-reload unit.
 - `~/Pictures/wallpaper`, the folder the wallpaper picker opens first.
+- With `--anki`, a symlink `~/.local/share/Anki2/addons21/kolir_skin` into this
+  checkout, so Anki picks up the shell's palette, font and shapes.
 - A user-level XDG Desktop Portal FileChooser backend:
   `~/.local/share/xdg-desktop-portal/portals/kolir.portal`,
   `~/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.kolir.service`,
@@ -162,6 +165,25 @@ Zenity fallback for that case.
 shown first: `Enter` opens, `C` copies an image (or a recording's path), and
 `Del` deletes after a second confirmation. Set `KOLIR_SHOT_DIR` or
 `KOLIR_REC_DIR` to point either helper at another folder.
+
+## Anki
+
+`kolir setup --anki` links a skin add-on into Anki's user add-on folder. It is
+a pure consumer of the shell state: it reads `~/.config/quickshell/colors.json`,
+`~/.cache/current_theme` and the font chosen in Settings → Fonts, and paints
+Anki with them — the deck list, the overview, the review answer bar, menus,
+dialogs, the browser and the editor. Note-type card CSS is left alone, so a
+downloaded deck keeps its own look.
+
+Anki is pinned to the shell's light/dark mode (one palette, not a pair). A new
+wallpaper, a theme flip or a different interface font reaches Anki within a
+couple of seconds without a restart, and `Tools → Reload kolir skin` forces it.
+Settings live in the add-on's own config (Tools → Add-ons → kolir skin →
+Config): `enabled`, `forceTheme`, `liveReload`, `font`, `monoFont`.
+
+Remove a third-party skin before enabling this one; two skins patching the same
+Anki tables fight. `kolir doctor` reports whether the link is in place, and
+`kolir uninstall-user` removes it again.
 
 ## Commands
 

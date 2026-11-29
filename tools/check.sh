@@ -85,6 +85,7 @@ PY_FILES=$(
 	{
 		printf '%s\n' tools/kolir.py
 		find config/quickshell/scripts -type f -name '*.py' | sort
+		find config/anki -type f -name '*.py' | sort
 	} | sort
 )
 

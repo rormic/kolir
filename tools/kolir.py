@@ -118,6 +118,10 @@ OPENVPN_PLUGIN = Path(
 
 WALLPAPER_DIR = Path("Pictures/wallpaper")
 
+# The kolir skin add-on, linked into Anki's user add-on folder.
+ANKI_ADDON_NAME = "kolir_skin"
+ANKI_ADDON_REL = Path("config/anki/kolir_skin")
+
 # XDG Desktop Portal FileChooser backend (the Quickshell file picker).
 PORTAL_IMPL_NAME = "kolir"
 PORTAL_DBUS_NAME = "org.freedesktop.impl.portal.desktop.kolir"
@@ -254,6 +258,22 @@ def zsh_custom_dir() -> Path:
     if override:
         return Path(override).expanduser()
     return home_dir() / ZSH_CUSTOM_DEFAULT
+
+
+def anki_base_dir() -> Path:
+    """Anki's user data directory (overridable with ANKI_BASE for testing)."""
+    override = os.environ.get("ANKI_BASE", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return data_home() / "Anki2"
+
+
+def anki_addons_dir() -> Path:
+    return anki_base_dir() / "addons21"
+
+
+def anki_addon_link() -> Path:
+    return anki_addons_dir() / ANKI_ADDON_NAME
 
 
 def lexical_link_target(path: Path) -> str:
@@ -1191,6 +1211,32 @@ def setup_zsh(deploy: Deployer, root: Path) -> None:
         )
 
 
+def anki_installed() -> bool:
+    """True when Anki is installed, either as a command or as a data dir."""
+    return bool(shutil.which("anki")) or anki_base_dir().is_dir()
+
+
+def setup_anki(deploy: Deployer, root: Path) -> None:
+    """Link the kolir skin add-on into Anki's user add-on folder.
+
+    The add-on only reads the shell's palette, so the link is the whole
+    install: Anki loads it on its next start, and ``git pull`` updates it.
+    """
+    addon = root / ANKI_ADDON_REL
+    if not (addon / "__init__.py").is_file():
+        raise SetupError(f"'{addon}' is missing; the checkout is incomplete.")
+    if not anki_installed():
+        deploy.note(
+            "anki: not installed; skipped the kolir skin link "
+            "(pass --anki after installing Anki)"
+        )
+        return
+
+    addons = anki_addons_dir()
+    deploy.ensure_dir(addons)
+    deploy.ensure_symlink(anki_addon_link(), addon)
+
+
 def print_setup_summary(
     deploy: Deployer, args: argparse.Namespace, obsidian_output: str | None = None
 ) -> None:
@@ -1265,6 +1311,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
             setup_zsh(deploy, root)
         else:
             deploy.note("zsh: skipped ~/.zshrc (pass --zsh to link it)")
+        if args.anki:
+            setup_anki(deploy, root)
+        else:
+            deploy.note(
+                "anki: skipped the kolir skin link (pass --anki to link it)"
+            )
 
         deploy.ensure_version()
         enable_session_services(deploy, args.no_systemd)
@@ -2091,6 +2143,40 @@ def check_user_services(report: Report) -> None:
             report.ok(f"{unit} is enabled and active")
 
 
+def check_anki(report: Report, root: Path) -> None:
+    step("Anki skin")
+    link = anki_addon_link()
+    addon = root / ANKI_ADDON_REL
+
+    if not anki_installed():
+        report.note(
+            "anki skin: Anki is not installed; nothing to link "
+            "(pass --anki to kolir setup once it is)"
+        )
+        return
+
+    if not (addon / "__init__.py").is_file():
+        report.error(f"anki skin: {addon} is missing; the checkout is incomplete")
+        return
+
+    if link.is_symlink():
+        target = lexical_link_target(link)
+        if is_under(os.path.realpath(link), root) or is_under(target, root):
+            report.ok(f"anki skin: {link} -> {target}")
+        else:
+            report.warn(
+                f"anki skin: {link} points outside {root} ({target}); "
+                "another add-on owns the link"
+            )
+    elif link.exists():
+        report.warn(
+            f"anki skin: {link} is a real directory, not a link into {root}; "
+            "run kolir setup --anki after removing it"
+        )
+    else:
+        report.warn("anki skin: not linked (run kolir setup --anki)")
+
+
 def cmd_doctor(_args: argparse.Namespace) -> int:
     try:
         root = require_root()
@@ -2109,6 +2195,7 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     check_matugen_config(report)
     check_hyprland(report)
     check_quickshell(report, root)
+    check_anki(report, root)
     check_systemd(report)
     check_user_services(report)
 
@@ -2541,6 +2628,7 @@ def cmd_uninstall_user(args: argparse.Namespace) -> int:
         config_home() / "matugen/hyprlock.toml",
         config_home() / "mpv/mpv.conf",
         zsh_custom_dir() / "themes/dice.zsh-theme",
+        anki_addon_link(),
     ]
     templates = config_home() / "matugen/templates"
     if templates.is_symlink():
@@ -2705,6 +2793,10 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument(
         "--zsh", action="store_true",
         help="link ~/.zshrc and the dice Oh My Zsh theme (off by default)",
+    )
+    setup.add_argument(
+        "--anki", action="store_true",
+        help="link the kolir skin add-on into Anki's addons21 folder (off by default)",
     )
     optional = setup.add_mutually_exclusive_group()
     optional.add_argument(

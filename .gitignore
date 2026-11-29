@@ -8,3 +8,7 @@ config/quickshell/.qmlls.ini
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Anki keeps the user's add-on config next to the add-on; the tracked
+# defaults live in config/anki/kolir_skin/config.json
+config/anki/kolir_skin/meta.json
