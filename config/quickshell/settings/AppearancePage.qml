@@ -25,7 +25,7 @@ Item {
     implicitWidth: 380
     // Mirrors `appearanceHeight` in SettingsMenu.qml. Tall enough for the
     // resting cards so the page does not open with a sliver of scroll.
-    implicitHeight: 1176
+    implicitHeight: 1055
 
     // Local slider position while dragging or after a wheel change, so the
     // handle follows the pointer without waiting for a regeneration.
@@ -217,91 +217,6 @@ Item {
 
             width: flick.width
             spacing: 10
-
-            // ── Palette preview ───────────────────────────────────────────
-            Rectangle {
-                id: previewCard
-
-                Layout.fillWidth: true
-                implicitHeight: previewColumn.implicitHeight + 24
-                radius: Dimensions.radius.medium
-                color: Colors.surfaceContainerHigh
-                border.width: 1
-                border.color: Colors.withAlpha(Colors.outlineVariant, 0.22)
-
-                ColumnLayout {
-                    id: previewColumn
-
-                    anchors {
-                        fill: parent
-                        margins: 12
-                    }
-                    spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Current palette"
-                            color: Colors.onSurface
-                            font.family: Typography.barFont
-                            font.pixelSize: Typography.size.labelMedium
-                            font.weight: Typography.weight.bold
-                        }
-
-                        Text {
-                            text: AppearanceService.regenerating
-                                ? "Updating…"
-                                : AppearanceService.schemeLabel
-                            color: AppearanceService.regenerating
-                                ? Colors.onSurfaceVariant
-                                : Colors.primary
-                            font.family: Typography.barFont
-                            font.pixelSize: Typography.size.labelSmall
-                            font.weight: Typography.weight.medium
-                        }
-                    }
-
-                    Row {
-                        id: swatches
-
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: [
-                                { label: "Primary", color: Colors.primary },
-                                { label: "Secondary", color: Colors.secondary },
-                                { label: "Tertiary", color: Colors.tertiary },
-                                { label: "Error", color: Colors.error },
-                                { label: "Surface", color: Colors.surfaceContainerHighest },
-                            ]
-
-                            delegate: Rectangle {
-                                required property var modelData
-
-                                width: Math.max(8,
-                                    (swatches.width - swatches.spacing * 4) / 5)
-                                height: 40
-                                radius: Dimensions.radius.small
-                                color: modelData.color
-                                border.width: 1
-                                border.color: Colors.withAlpha(Colors.outlineVariant, 0.35)
-
-                                Behavior on color {
-                                    ColorAnimation {
-                                        duration: Motion.color
-                                        easing.type: Easing.Bezier
-                                        easing.bezierCurve: Motion.standardDecelerateCurve
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             // ── Scheme type ───────────────────────────────────────────────
             Rectangle {

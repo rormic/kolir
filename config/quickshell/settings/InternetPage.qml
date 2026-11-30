@@ -24,7 +24,7 @@ Item {
     // start with a few pixels of scroll; the expanded Ethernet/Wi-Fi details,
     // the connection form and the expanded VPN card still scroll.
     // Mirrored by `internetHeight` in SettingsMenu.qml.
-    implicitHeight: 616
+    implicitHeight: 594
 
     Component.onCompleted: VpnService.setWatching(root.visible)
     onVisibleChanged: VpnService.setWatching(root.visible)

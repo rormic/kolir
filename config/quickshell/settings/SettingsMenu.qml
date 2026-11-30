@@ -29,21 +29,21 @@ EmbeddedSheet {
     panelHeight: mainHeight
 
     readonly property int mainHeight: 530
-    readonly property int bluetoothHeight: 520
+    readonly property int bluetoothHeight: 498
     // Tall enough for the Internet page's resting content (Ethernet + Wi-Fi +
     // actions + network list + the collapsed VPN card), so it does not open
     // with a sliver of scroll (mirrors InternetPage.implicitHeight).
-    readonly property int internetHeight: 616
-    // Mirrors AppearancePage.implicitHeight (the palette, scheme, contrast and
-    // mode cards, the screen frame previews and the rotation card).
-    readonly property int appearanceHeight: 1176
+    readonly property int internetHeight: 594
+    // Mirrors AppearancePage.implicitHeight (the scheme, contrast and mode
+    // cards, the screen frame previews and the rotation card).
+    readonly property int appearanceHeight: 1055
     // Mirrors FontsPage.implicitHeight. The font list scrolls inside the page,
     // so the sheet only needs room for the two font cards and Obsidian card.
-    readonly property int fontsHeight: 560
-    // Mirrors CalendarPage.implicitHeight (629). Constant for both account
-    // states — the OAuth card stays visible — so connecting never resizes the
-    // sheet, and the resting page needs no scroll.
-    readonly property int calendarHeight: 630
+    readonly property int fontsHeight: 538
+    // Mirrors CalendarPage.implicitHeight. Constant for both account states —
+    // the OAuth card stays visible — so connecting never resizes the sheet,
+    // and the resting page needs no scroll.
+    readonly property int calendarHeight: 608
 
     // Distance a page travels during a navigation transition. Local optical
     // offset, not a shared metric.

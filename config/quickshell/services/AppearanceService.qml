@@ -482,8 +482,7 @@ QtObject {
     }
 
     // The preview cache is keyed by the wallpaper, but a wallpaper change
-    // while the Appearance page is open must also rebuild the scheme circles,
-    // not only the live palette swatches.
+    // while the Appearance page is open must also rebuild the scheme circles.
     property Connections wallpaperConnection: Connections {
         target: WallpaperService
 

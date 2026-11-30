@@ -25,9 +25,10 @@ Item {
 
     implicitWidth: 380
     // Derived from the cards so it can never drift from the rendered content:
-    // header, the body margins and the ColumnLayout's own implicit height.
+    // the header's own y (it starts above the page inset), the body margins
+    // and the ColumnLayout's implicit height.
     // SettingsMenu mirrors the largest state in `calendarHeight`.
-    implicitHeight: root.topInset + header.height + 14 + body.implicitHeight + 14
+    implicitHeight: header.y + header.height + 14 + body.implicitHeight + 14
 
     property bool authRunning: false
     property string authError: ""

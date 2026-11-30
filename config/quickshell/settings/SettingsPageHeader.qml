@@ -2,8 +2,9 @@ import QtQuick
 import "../theme"
 import "../bar/components"
 
-// Shared header for the settings subpages: back button, title, divider and
-// the top inset used while the settings popout is revealing.
+// Shared header for the settings subpages: back button and title. There is no
+// divider; the row sits above the sheet's content inset so the title does not
+// float in the shoulder gap, and the page content follows it directly.
 Item {
     id: root
 
@@ -11,24 +12,17 @@ Item {
 
     property string title: ""
     property int topInset: 0
+    // How far the row rises above the sheet's content inset. The back button
+    // is 40 px tall, so the header only needs that much room below the row.
+    readonly property int lift: 16
 
     anchors {
         top: parent.top
         left: parent.left
         right: parent.right
-        topMargin: root.topInset
+        topMargin: Math.max(0, root.topInset - root.lift)
     }
-    height: 46
-
-    Rectangle {
-        anchors {
-            bottom: parent.bottom
-            left: parent.left
-            right: parent.right
-        }
-        height: 1
-        color: Colors.withAlpha(Colors.outlineVariant, 0.25)
-    }
+    height: 40
 
     IconButton {
         id: backButton

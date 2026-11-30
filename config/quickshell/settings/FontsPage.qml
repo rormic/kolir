@@ -67,7 +67,7 @@ Item {
     implicitWidth: 380
     // Mirrors `fontsHeight` in SettingsMenu.qml. The font list scrolls inside
     // the page, so the resting cards only need this much room.
-    implicitHeight: 560
+    implicitHeight: 538
 
     function openPicker(target) {
         root.pickerTarget = target;

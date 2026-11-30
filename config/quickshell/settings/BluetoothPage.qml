@@ -17,7 +17,7 @@ Item {
     property int topInset: 0
 
     implicitWidth: 380
-    implicitHeight: 520
+    implicitHeight: 498
 
     property var adapter: Bluetooth.defaultAdapter
 
