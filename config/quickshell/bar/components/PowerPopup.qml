@@ -18,7 +18,9 @@ EmbeddedSheet {
     // Geometry mirrors the content layout below. Five actions fit without a
     // scroll, and the confirmation view swaps into the same body, so the panel
     // never changes height.
-    readonly property int titleBlockHeight: 44
+    readonly property bool hasStatusLine: PowerService.lastError !== ""
+        || PowerService.busy
+    readonly property int titleBlockHeight: root.hasStatusLine ? 44 : 34
     readonly property int contentColumnMargins: 14
     readonly property int contentColumnSpacing: 12
     readonly property int contentBottomReserve: 6
@@ -270,9 +272,7 @@ EmbeddedSheet {
             title: "Power"
             subtitle: PowerService.lastError !== ""
                 ? PowerService.lastError
-                : (PowerService.busy
-                    ? "Working…"
-                    : "Lock, suspend or end the session")
+                : (PowerService.busy ? "Working…" : "")
             subtitleColor: PowerService.lastError !== ""
                 ? Colors.error
                 : Colors.onSurfaceVariant
