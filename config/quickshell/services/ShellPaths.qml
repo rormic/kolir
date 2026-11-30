@@ -29,6 +29,10 @@ QtObject {
     readonly property string deviceBatteryScript: Quickshell.shellPath("scripts/device-battery/main.py")
     readonly property string deviceBatteryState: home + "/.cache/quickshell/device-battery.json"
 
+    // Cursor sampler for the screenshot loupe: prints the pointer position on
+    // every change while slurp owns the pointer.
+    readonly property string pointerWatch: Quickshell.shellPath("scripts/pointer-watch.py")
+
     // Quickshell cache directory shared by the persisted UI state files.
     readonly property string quickshellCache: home + "/.cache/quickshell"
 

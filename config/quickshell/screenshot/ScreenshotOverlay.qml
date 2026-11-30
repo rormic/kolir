@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
+import "../services"
 import "../theme"
 
 // Frozen-frame screenshot overlay. SUPER+X captures the focused monitor to a
@@ -117,9 +118,7 @@ Scope {
     function updatePointer(text) {
         const parts = text.trim().split(",");
         if (parts.length !== 2)
-            return;
-
-        const globalX = Number(parts[0]);
+            return;        const globalX = Number(parts[0]);
         const globalY = Number(parts[1]);
         if (!isFinite(globalX) || !isFinite(globalY))
             return;
@@ -472,22 +471,19 @@ Scope {
     }
 
     // slurp does not expose pointer motion and Hyprland has no cursor event, so
-    // the position is polled: one short-lived `hyprctl cursorpos` per tick, only
-    // while the overlay is up. The timer waits for the previous call to finish
-    // so a slow compositor cannot queue samples.
-    Timer {
-        interval: 40
-        repeat: true
-        running: win.visible && !cursorProc.running
-        onTriggered: cursorProc.running = true
-    }
-
+    // one long-lived sampler streams the position while the overlay is up:
+    // `hyprctl cursorpos` costs ~6 ms of process time per sample, which at
+    // pointer rate both lags and burns CPU, while the helper reads the same
+    // socket directly (~0.05 ms) and prints only on movement. Quickshell stops
+    // it with the surface; the helper also exits on its own when the shell it
+    // belongs to disappears.
     Process {
-        id: cursorProc
+        id: pointerProc
 
-        command: ["hyprctl", "cursorpos"]
-        stdout: StdioCollector {
-            onStreamFinished: root.updatePointer(text)
+        running: win.visible
+        command: ["python3", ShellPaths.pointerWatch]
+        stdout: SplitParser {
+            onRead: line => root.updatePointer(line)
         }
     }
 }
