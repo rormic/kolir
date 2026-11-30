@@ -821,6 +821,16 @@ Scope {
                             boundsBehavior: Flickable.StopAtBounds
                             spacing: 2
 
+                            // Arrow keys are handled on the search field and
+                            // only move currentIndex. The view then follows on
+                            // its own, but only once the row has already left
+                            // the viewport, and it keeps it clipped at the edge
+                            // (the first step scrolls by a single row), so the
+                            // highlight and the scroll drift apart. Contain
+                            // keeps the selected row fully visible and scrolls
+                            // only as far as needed.
+                            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+
                             // Модель динамічно перемикається між буфером обміну та програмами
                             model: {
                                 if (win.isNoteMode) return []
