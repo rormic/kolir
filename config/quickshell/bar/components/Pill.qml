@@ -31,6 +31,10 @@ Surface {
     // Persistent accent state for a pill whose popup is open.
     property bool active: false
 
+    // Press feedback driven by the caller's pointer state (MouseArea/TapHandler
+    // pressed), so a pill that performs an action sinks and tints on tap.
+    property bool pressed: false
+
     readonly property bool hovered: _hover.hovered
 
     implicitHeight: Dimensions.control.height
@@ -51,7 +55,7 @@ Surface {
         }
     }
 
-    scale: hovered ? 1.04 : 1.0
+    scale: pressed ? 0.96 : hovered ? 1.04 : 1.0
     // Small interactive scale: keep it timed so a chip that opens a sheet does
     // not bounce while the sheet animates in.
     Behavior on scale {
@@ -59,6 +63,23 @@ Surface {
             duration: Motion.scale
             easing.type: Easing.Bezier
             easing.bezierCurve: Motion.standardDecelerateCurve
+        }
+    }
+
+    // Press state layer: the fill sits under the label and fades in while the
+    // pointer is down, matching the icon buttons' press feedback.
+    Rectangle {
+        anchors.fill: parent
+        radius: root.radius
+        color: Colors.stateLayer(Colors.onSurface, 0.10)
+        opacity: root.pressed ? 1.0 : 0.0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Motion.press
+                easing.type: Easing.Bezier
+                easing.bezierCurve: Motion.standardDecelerateCurve
+            }
         }
     }
 

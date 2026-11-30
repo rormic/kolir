@@ -29,6 +29,11 @@ EmbeddedSheet {
     // group stays open while messages keep coming.
     property var expandedRuns: ({})
 
+    // True while the clear-all wipe plays: the rows fade out first, then the
+    // history is emptied and the empty state fades in, so nothing snaps away
+    // in a single frame.
+    property bool clearing: false
+
     function groupAt(index) {
         const model = NotificationService.history;
         const first = model.get(index);
@@ -93,6 +98,27 @@ EmbeddedSheet {
             listFlick.contentHeight - listFlick.height);
         listFlick.contentY = Math.max(0, Math.min(max,
             listFlick.contentY + dy));
+    }
+
+    // Clear-all press: fade the rows out, then empty the history on the next
+    // frame after the wipe, so the sheet settles into its empty state instead
+    // of dropping fifty rows at once. The IPC `clear` stays immediate.
+    function clearAll() {
+        if (root.clearing || NotificationService.history.count === 0)
+            return;
+
+        root.clearing = true;
+        clearTimer.restart();
+    }
+
+    Timer {
+        id: clearTimer
+
+        interval: Motion.listExit
+        onTriggered: {
+            NotificationService.clear();
+            root.clearing = false;
+        }
     }
 
     function open() {
@@ -236,14 +262,26 @@ EmbeddedSheet {
                 textSize: Typography.size.labelMedium
                 textWeight: Typography.weight.medium
                 horizontalPadding: Dimensions.padding.chipHorizontal + 2
+                pressed: clearMouse.pressed
                 opacity: NotificationService.history.count === 0 ? 0.5 : 1.0
 
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Motion.fade
+                        easing.type: Easing.Bezier
+                        easing.bezierCurve: Motion.standardDecelerateCurve
+                    }
+                }
+
                 MouseArea {
+                    id: clearMouse
+
                     anchors.fill: parent
                     hoverEnabled: true
                     enabled: NotificationService.history.count > 0
+                        && !root.clearing
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: NotificationService.clear()
+                    onClicked: root.clearAll()
                 }
             }
         }
@@ -393,6 +431,29 @@ EmbeddedSheet {
                 cacheBuffer: 120
                 model: NotificationService.history
 
+                // Kept at rest while idle so the list never pays for a fade it
+                // does not use; the clear-all wipe fades and shrinks the rows
+                // before the history is emptied and the empty state fades in.
+                opacity: root.clearing ? 0 : 1
+                scale: root.clearing ? 0.98 : 1.0
+                transformOrigin: Item.Center
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Motion.listExit
+                        easing.type: Easing.Bezier
+                        easing.bezierCurve: Motion.emphasizedAccelerateCurve
+                    }
+                }
+
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: Motion.listExit
+                        easing.type: Easing.Bezier
+                        easing.bezierCurve: Motion.emphasizedAccelerateCurve
+                    }
+                }
+
                 delegate: NotificationHistoryCard {
                     required property int index
 
@@ -414,6 +475,24 @@ EmbeddedSheet {
                 anchors.centerIn: parent
                 spacing: 8
                 visible: NotificationService.history.count === 0
+                opacity: NotificationService.history.count === 0 ? 1.0 : 0.0
+                scale: NotificationService.history.count === 0 ? 1.0 : 0.96
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: root.clearing ? Motion.listExit : Motion.listEnter
+                        easing.type: Easing.Bezier
+                        easing.bezierCurve: Motion.standardDecelerateCurve
+                    }
+                }
+
+                Behavior on scale {
+                    NumberAnimation {
+                        duration: root.clearing ? Motion.listExit : Motion.listEnter
+                        easing.type: Easing.Bezier
+                        easing.bezierCurve: Motion.emphasizedDecelerateCurve
+                    }
+                }
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
