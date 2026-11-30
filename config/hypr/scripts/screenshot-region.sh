@@ -108,7 +108,9 @@ if command -v qs >/dev/null 2>&1; then
 fi
 
 if [ "$overlay_ready" -eq 1 ]; then
-	region=$(slurp -f '%X,%Y %Wx%H' </dev/null 9>&- 2>/dev/null) || region=""
+	# -b 00000000: slurp не малює свою білу «димку» над замороженим кадром.
+	# Її малює сам оверлей (під лупою), тому лупа показує справжні пікселі.
+	region=$(slurp -b 00000000 -f '%X,%Y %Wx%H' </dev/null 9>&- 2>/dev/null) || region=""
 	qs -p "$QS_CONFIG" ipc call screenshot close >/dev/null 2>&1 || true
 
 	if [ -z "$region" ]; then
