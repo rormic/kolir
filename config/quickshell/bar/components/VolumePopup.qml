@@ -16,7 +16,7 @@ EmbeddedSheet {
     // The sheet grows to fit every control (no outer scrolling) and is clamped
     // so it never runs past the bottom of the screen. These tokens mirror the
     // content layout below.
-    readonly property int titleBlockHeight: 44
+    readonly property int titleBlockHeight: 34
     readonly property int contentColumnMargins: 14
     readonly property int contentColumnSpacing: 10
     // Extra breathing room below the last control, so the settled sheet keeps
@@ -41,14 +41,6 @@ EmbeddedSheet {
             easing.type: Easing.Bezier
             easing.bezierCurve: Motion.emphasizedCurve
         }
-    }
-
-    readonly property string statusText: {
-        const out = AudioService.activeSink;
-        if (!out || !out.description)
-            return "No output device";
-
-        return AudioService.muted ? "Muted · " + out.description : out.description;
     }
 
     function open() {
@@ -121,7 +113,6 @@ EmbeddedSheet {
             Layout.fillWidth: true
             Layout.preferredHeight: root.titleBlockHeight
             title: "Sound"
-            subtitle: root.statusText
         }
 
         SoundControls {

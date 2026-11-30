@@ -149,6 +149,7 @@ Rectangle {
 
         VolumeSlider {
             Layout.fillWidth: true
+            springValue: true
             value: root.dragging ? root.dragValue : root.level
             muted: root.muted
             onMoved: value => {

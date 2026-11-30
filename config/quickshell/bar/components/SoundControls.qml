@@ -43,12 +43,6 @@ Item {
         return Icons.mic;
     }
 
-    function deviceLabel(device, fallback) {
-        if (!device || !device.description)
-            return fallback;
-        return device.description;
-    }
-
     // The mixer works on application groups, so a row's key is resolved to the
     // group's current stream indices at write time. A stream that opened or
     // closed since the row was painted is therefore included or excluded.
@@ -105,6 +99,45 @@ Item {
     // itself without an outer scroll. The host provides the page margins.
     readonly property int contentHeight: Math.ceil(flick.contentHeight)
 
+    // Bluetooth codec chips, rendered inside the expanded output device row.
+    // The device list owns the slot; the chips stay defined here because they
+    // talk to this file's codec helpers.
+    property Component codecChips: Component {
+        Column {
+            id: codecCol
+
+            width: parent ? parent.width : 0
+            spacing: 6
+
+            Text {
+                width: parent.width
+                text: "Bluetooth codec"
+                color: Colors.onSurfaceVariant
+                font.family: Typography.barFont
+                font.pixelSize: Typography.size.labelSmall
+                font.weight: Typography.weight.medium
+            }
+
+            Flow {
+                width: parent.width
+                spacing: 6
+
+                Repeater {
+                    model: root.codecProfiles
+
+                    delegate: CodecChip {
+                        required property var modelData
+
+                        active: root.btCard && root.btCard.activeProfile === modelData.name
+                        label: root.codecLabel(modelData)
+                        onActivated: AudioService.setCardProfile(root.btCard.name,
+                                                                 modelData.name)
+                    }
+                }
+            }
+        }
+    }
+
     Timer {
         id: refreshDelay
         interval: 120
@@ -127,81 +160,51 @@ Item {
             width: flick.width
             spacing: 12
 
-            // ── Output card ───────────────────────────────────────────────────
-            AudioDeviceCard {
-                id: outputCard
-
+            // ── Output devices ────────────────────────────────────────────────
+            AudioDeviceSection {
                 title: "Output"
-                device: root.out
-                deviceLabel: root.deviceLabel(root.out, "No output device")
-                fallbackMuted: AudioService.muted
-                volume: root.outVolume
-                icon: root.iconFor("out", root.out)
+                devices: AudioService.sinks
+                activeDevice: root.out
+                activeMuted: root.out ? root.out.muted : AudioService.muted
+                activeVolume: root.outVolume
+                iconResolver: device => root.iconFor("out", device)
+                volumeFor: device => AudioService.volumePercent(device)
                 mutedIcon: Icons.volumeOff
                 normalIcon: Icons.volumeMute
+                emptyIcon: Icons.volumeOff
+                emptyLabel: "No output devices"
+
+                extraVisible: root.showCodec
+                extraComponent: root.codecChips
 
                 onMuteClicked: AudioService.toggleOutputMute()
                 onVolumeMoved: value => AudioService.setOutputVolume(value)
                 onVolumeDragStarted: value => AudioService.setOutputVolume(value)
                 onVolumeDragUpdated: value => AudioService.setOutputVolume(value)
                 onVolumeWheelMoved: value => AudioService.setOutputVolume(value)
-
-                // ── Bluetooth codec chips ─────────────────────────────
-                // Only the A2DP profiles the headset advertises are listed.
-                // PipeWire exposes one profile per codec; the bare
-                // "a2dp-sink" profile carries AAC.
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-                    visible: root.showCodec
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Bluetooth codec"
-                        color: Colors.onSurfaceVariant
-                        font.family: Typography.barFont
-                        font.pixelSize: Typography.size.labelSmall
-                        font.weight: Typography.weight.medium
-                    }
-
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Repeater {
-                            model: root.codecProfiles
-
-                            delegate: CodecChip {
-                                required property var modelData
-
-                                active: root.btCard
-                                    && root.btCard.activeProfile === modelData.name
-                                label: root.codecLabel(modelData)
-                                onActivated: AudioService.setCardProfile(root.btCard.name,
-                                                                         modelData.name)
-                            }
-                        }
-                    }
-                }
+                onDeviceActivated: name => AudioService.setDefaultSink(name)
             }
 
-            // ── Input card ────────────────────────────────────────────────────
-            AudioDeviceCard {
-                id: inputCard
-
+            // ── Input devices ─────────────────────────────────────────────────
+            AudioDeviceSection {
                 title: "Input"
-                device: root.inp
-                deviceLabel: root.deviceLabel(root.inp, "No input device")
-                volume: root.inVolume
-                icon: root.iconFor("in", root.inp)
+                devices: AudioService.sources
+                activeDevice: root.inp
+                activeMuted: root.inp ? root.inp.muted : false
+                activeVolume: root.inVolume
+                iconResolver: device => root.iconFor("in", device)
+                volumeFor: device => AudioService.volumePercent(device)
                 mutedIcon: Icons.micOff
                 normalIcon: Icons.mic
+                emptyIcon: Icons.mic
+                emptyLabel: "No input devices"
 
                 onMuteClicked: AudioService.toggleInputMute()
                 onVolumeMoved: value => AudioService.setInputVolume(value)
                 onVolumeDragStarted: value => AudioService.setInputVolume(value)
                 onVolumeDragUpdated: value => AudioService.setInputVolume(value)
                 onVolumeWheelMoved: value => AudioService.setInputVolume(value)
+                onDeviceActivated: name => AudioService.setDefaultSource(name)
             }
 
             // ── Application mixer ─────────────────────────────────────────────
@@ -214,23 +217,6 @@ Item {
                 onVolumeDragStarted: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)
                 onVolumeDragUpdated: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)
                 onVolumeWheelMoved: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)
-            }
-
-            // ── Device lists ──────────────────────────────────────────────────
-            AudioDeviceList {
-                title: "Output devices"
-                model: AudioService.sinks
-                emptyIcon: Icons.volumeOff
-                emptyLabel: "No output devices"
-                onDeviceActivated: name => AudioService.setDefaultSink(name)
-            }
-
-            AudioDeviceList {
-                title: "Input devices"
-                model: AudioService.sources
-                emptyIcon: Icons.mic
-                emptyLabel: "No input devices"
-                onDeviceActivated: name => AudioService.setDefaultSource(name)
             }
         }
     }
