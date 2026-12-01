@@ -191,4 +191,8 @@ QtObject {
     // Obsidian quick-note helper bundled inside the shell config: resolves the
     // vault/daily note and appends the typed text (see launcher note mode).
     readonly property string quickNoteScript: Quickshell.shellPath("scripts/quick-note.py")
+
+    // Wi-Fi QR encoder bundled inside the shell config: turns the connected
+    // network into a QR matrix the Internet page paints itself.
+    readonly property string wifiQrScript: Quickshell.shellPath("scripts/wifi-qr.py")
 }

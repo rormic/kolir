@@ -4,10 +4,11 @@ import "../../theme"
 import "../../bar/components"
 
 // Wi-Fi status card for the Internet page. The page supplies the nmcli state
-// and owns the expanded flag; the card renders the summary, the radio switch
-// and the copyable details of the connected network. Only the summary area
-// left of the switch toggles the card, so the switch keeps working and the
-// detail values stay free for CopyableValue.
+// and owns the expanded flag; the card renders the summary, the radio switch,
+// the QR share icon and the copyable details of the connected network. Only the
+// summary area left of that icon and the switch toggles the card, so the switch
+// keeps working, the QR button opens its own panel and the detail values stay
+// free for CopyableValue.
 Rectangle {
     id: root
 
@@ -29,12 +30,21 @@ Rectangle {
     property int signal: 0
     property string error: ""
     property bool expanded: false
+    // Share block: the connected network as a QR code. The page's controller
+    // owns the nmcli read and the encoder, so the card only renders.
+    property bool shareOpen: false
+    property string shareState: "idle"
+    property var shareCode: null
+    property string shareError: ""
 
     readonly property string securityLabel: root.security && root.security !== "--"
         ? root.security : "Open"
 
     signal toggleExpanded()
     signal enabledToggled(bool enabled)
+    signal shareToggled(bool open)
+    signal sharePasswordSubmitted(string password)
+    signal shareRetryRequested()
 
     Layout.fillWidth: true
     implicitHeight: wifiCol.implicitHeight + 24
@@ -116,6 +126,22 @@ Rectangle {
                     }
                 }
 
+                // Share the connected network as a QR code. It sits in the
+                // summary row because that is where the network itself is, and
+                // it opens the code without expanding the details. Only the
+                // glyph turns primary while open: a filled toggle next to the
+                // radio switch would read as a second switch.
+                IconButton {
+                    id: shareButton
+
+                    Layout.alignment: Qt.AlignVCenter
+                    visible: root.connected
+                    icon: Icons.qrCode
+                    iconSize: Dimensions.icon.medium
+                    iconColor: root.shareOpen ? Colors.primary : Colors.onSurfaceVariant
+                    onClicked: root.shareToggled(!root.shareOpen)
+                }
+
                 Toggle {
                     id: wifiToggle
 
@@ -128,12 +154,26 @@ Rectangle {
 
             MouseArea {
                 anchors.fill: parent
+                // Leaves the QR button and the radio switch their own clicks.
                 anchors.rightMargin: wifiToggle.width + summaryRow.spacing
+                    + shareButton.width + summaryRow.spacing
                 hoverEnabled: true
                 enabled: root.connected
                 cursorShape: root.connected ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: root.toggleExpanded()
             }
+        }
+
+        // The code of the connected network, right under the summary row: it
+        // belongs to the link, not to the details grid, so the icon can open it
+        // on its own.
+        WifiShareCard {
+            open: root.shareOpen
+            shareState: root.shareState
+            shareCode: root.shareCode
+            shareError: root.shareError
+            onPasswordSubmitted: password => root.sharePasswordSubmitted(password)
+            onRetryRequested: root.shareRetryRequested()
         }
 
         GridLayout {

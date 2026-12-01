@@ -72,6 +72,7 @@ QtObject {
 
     readonly property string wifi: "wifi"
     readonly property string wifiOff: "wifi_off"
+    readonly property string qrCode: "qr_code_2"
     readonly property string ethernet: "settings_ethernet"
     readonly property string lock: "lock"
     readonly property string visibility: "visibility"

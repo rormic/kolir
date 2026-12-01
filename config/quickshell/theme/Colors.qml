@@ -76,6 +76,15 @@ QtObject {
     Behavior on _onSurfaceVariant { ColorAnimation { duration: root.paletteFade; easing.type: Motion.themeEasing; easing.bezierCurve: Motion.themeCurve } }
     property alias onSurfaceVariant: root._onSurfaceVariant
 
+    // M3's inverse pair: a light surface with dark text in the dark theme (and
+    // the other way round in the light theme). The QR code uses it as its
+    // paper/ink so the symbol can stay dark-on-light in both modes.
+    property color inverseSurface: "#e6e3d3"
+    Behavior on inverseSurface { ColorAnimation { duration: root.paletteFade; easing.type: Motion.themeEasing; easing.bezierCurve: Motion.themeCurve } }
+
+    property color inverseOnSurface: "#31302a"
+    Behavior on inverseOnSurface { ColorAnimation { duration: root.paletteFade; easing.type: Motion.themeEasing; easing.bezierCurve: Motion.themeCurve } }
+
     property color outline: "#89938e"
     Behavior on outline { ColorAnimation { duration: root.paletteFade; easing.type: Motion.themeEasing; easing.bezierCurve: Motion.themeCurve } }
 
@@ -89,6 +98,35 @@ QtObject {
     // Black used by the corner-only screen frame. Not a Matugen role: those
     // corners stay black in both themes, so they do not crossfade.
     readonly property color frameCorner: "#000000"
+
+    // QR codes are read by cameras, not by the theme, so the symbol must stay
+    // dark modules on a light field: an inverted code (light modules on the
+    // dark surface) is not decodable by most scanners. The pair therefore comes
+    // from the palette rather than from two hardcoded colours, and the right
+    // pair depends on the theme direction:
+    //
+    //   light theme → onSurface ink on surfaceContainerLowest paper,
+    //   dark theme  → M3's inverse pair: a light inverseSurface as the paper
+    //                 with its dark inverseOnSurface as the ink.
+    //
+    // Both keep the code readable (about 10:1 and 15:1 contrast) while it stays
+    // in the wallpaper's palette instead of a stark white square. The values
+    // are bindings over roles that already crossfade, so they must not carry a
+    // Behavior of their own.
+    function luminance(color) {
+        return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+    }
+
+    // Whether the loaded palette is the dark one. surfaceContainerLowest is the
+    // probe: it is the darkest surface role in the dark theme and the lightest
+    // in the light theme, and it is the only surface role this file exposes.
+    readonly property bool darkSurface: root.luminance(root.surfaceContainerLowest) < 0.5
+    readonly property color qrPaper: root.darkSurface
+        ? root.inverseSurface
+        : root.surfaceContainerLowest
+    readonly property color qrInk: root.darkSurface
+        ? root.inverseOnSurface
+        : root.onSurface
 
     function snakeToCamel(str) {
         return str.replace(/_([a-z])/g, function (match, letter) {

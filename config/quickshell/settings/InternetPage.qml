@@ -103,8 +103,15 @@ Item {
                 signal: net.wifiSignal
                 error: net.lastError
                 expanded: net.wifiDetailsExpanded
+                shareOpen: net.wifiShareOpen
+                shareState: net.wifiShareState
+                shareCode: net.wifiShare
+                shareError: net.wifiShareError
                 onToggleExpanded: net.wifiDetailsExpanded = !net.wifiDetailsExpanded
                 onEnabledToggled: enabled => net.setWifiEnabled(enabled)
+                onShareToggled: open => net.setWifiShareOpen(open)
+                onSharePasswordSubmitted: password => net.submitWifiSharePassword(password)
+                onShareRetryRequested: net.loadWifiShare()
             }
 
             // Actions row

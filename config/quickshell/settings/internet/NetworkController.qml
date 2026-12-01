@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import "../../services"
 
 // nmcli-backed state and processes for the Internet page. The page instantiates
 // exactly one controller and binds its UI to these properties; ownership stays
@@ -44,6 +45,15 @@ Item {
     property string wifiDns: ""
     property string wifiIp6: ""
     property bool wifiDetailsExpanded: false
+    // Connected network shared as a QR code. The secret is read from
+    // NetworkManager and the matrix from scripts/wifi-qr.py only while the
+    // share block is open; the password never outlives the encoder call.
+    property bool wifiShareOpen: false
+    // "idle" | "loading" | "ready" | "password" | "enterprise" | "error"
+    property string wifiShareState: "idle"
+    property var wifiShare: null
+    property string wifiShareError: ""
+    property bool wifiShareHidden: false
     property bool scanning: false
     property bool busy: false
     property string lastError: ""
@@ -110,6 +120,157 @@ Item {
         root.wifiDns = "";
         root.wifiIp6 = "";
         root.wifiDetailsExpanded = false;
+        root.closeWifiShare();
+    }
+
+    // ── Wi-Fi sharing (QR) ──────────────────────────────────────────────────
+    // The share block asks for the connected network as a QR matrix: nmcli
+    // returns the saved secret, scripts/wifi-qr.py turns it into modules. The
+    // password only travels through the helper's stdin and is dropped from the
+    // buffer as soon as the helper has it.
+    function setWifiShareOpen(open) {
+        if (!open) {
+            root.closeWifiShare();
+            return;
+        }
+        if (root.wifiShareOpen
+                && (root.wifiShareState === "ready" || root.wifiShareState === "loading"))
+            return;
+        root.wifiShareOpen = true;
+        root.loadWifiShare();
+    }
+
+    function closeWifiShare() {
+        root.wifiShareOpen = false;
+        root.wifiShareState = "idle";
+        root.wifiShare = null;
+        root.wifiShareError = "";
+    }
+
+    // `T:` value of the QR payload, from the profile's key management.
+    // Enterprise networks need a username and a certificate, so they cannot be
+    // carried by a password QR at all.
+    function shareSecurityForKeyMgmt(keyMgmt) {
+        const value = (keyMgmt || "").trim().toLowerCase();
+        if (value === "" || value === "none")
+            return "nopass";
+        if (value === "wep")
+            return "WEP";
+        if (value === "wpa-eap" || value === "ieee8021x")
+            return "";
+        return "WPA";
+    }
+
+    // Same mapping from the scanned security string, for the case where
+    // NetworkManager refuses to hand out the profile's own fields.
+    function shareSecurityForScan(security) {
+        const value = (security || "").trim().toLowerCase();
+        if (value === "" || value === "--")
+            return "nopass";
+        if (value.indexOf("802.1x") >= 0)
+            return "";
+        if (value.indexOf("wep") >= 0)
+            return "WEP";
+        return "WPA";
+    }
+
+    function loadWifiShare() {
+        if (wifiSecretProc.running || wifiQrProc.running)
+            return;
+        if (!root.wifiConnected) {
+            root.wifiShareState = "error";
+            root.wifiShareError = "Not connected to a network.";
+            return;
+        }
+        root.wifiShareState = "loading";
+        root.wifiShare = null;
+        root.wifiShareError = "";
+        root.wifiShareHidden = false;
+        wifiSecretProc.buffer = "";
+        wifiSecretProc.command = [
+            "nmcli", "-s", "-g",
+            "802-11-wireless-security.psk,802-11-wireless-security.key-mgmt,802-11-wireless.hidden",
+            "connection", "show", root.activeWifi
+        ];
+        wifiSecretProc.running = true;
+    }
+
+    // `nmcli -g` prints one line per requested field, in order, and an empty
+    // line for a field the profile does not set. A PSK can contain a colon but
+    // never a newline, so the line position is stable.
+    function handleWifiSecret(code) {
+        const lines = wifiSecretProc.buffer.split("\n");
+        wifiSecretProc.buffer = "";
+        const psk = (lines[0] || "").replace(/\r$/, "");
+        const keyMgmt = (lines[1] || "").trim();
+        root.wifiShareHidden = (lines[2] || "").trim() === "yes";
+
+        const security = code === 0
+            ? root.shareSecurityForKeyMgmt(keyMgmt)
+            : root.shareSecurityForScan(root.wifiSecurity);
+        if (security === "") {
+            root.wifiShareState = "enterprise";
+            root.wifiShareError = "Enterprise networks cannot be shared with a QR code.";
+            return;
+        }
+        if (security !== "nopass" && !psk) {
+            root.wifiShareState = "password";
+            root.wifiShareError = code === 0
+                ? "NetworkManager has no saved password for this network."
+                : "NetworkManager did not return the saved password.";
+            return;
+        }
+        root.encodeWifiShare(psk, security);
+    }
+
+    function submitWifiSharePassword(password) {
+        if (!password || wifiQrProc.running)
+            return;
+        const security = root.shareSecurityForScan(root.wifiSecurity);
+        root.encodeWifiShare(password, security === "" ? "WPA" : security);
+    }
+
+    function encodeWifiShare(password, security) {
+        if (wifiQrProc.running)
+            return;
+        root.wifiShareState = "loading";
+        root.wifiShare = null;
+        root.wifiShareError = "";
+        wifiQrProc.buffer = "";
+        wifiQrProc.message = "";
+        wifiQrProc.request = JSON.stringify({
+            ssid: root.wifiSsid || root.activeWifi,
+            password: password,
+            security: security,
+            hidden: root.wifiShareHidden
+        });
+        wifiQrProc.running = true;
+    }
+
+    function handleWifiShareCode(code) {
+        const text = wifiQrProc.buffer;
+        const message = wifiQrProc.message;
+        wifiQrProc.buffer = "";
+        wifiQrProc.message = "";
+        // Drop the request (and with it the password) right after the run.
+        wifiQrProc.request = "";
+        let parsed = null;
+        try {
+            parsed = JSON.parse(text);
+        } catch (error) {
+            parsed = null;
+        }
+        if (code !== 0 || !parsed || !parsed.ok
+                || !parsed.matrix || parsed.matrix.length === 0) {
+            root.wifiShareState = "error";
+            root.wifiShareError = (parsed && parsed.error)
+                || message.trim().split("\n")[0]
+                || "Could not generate the QR code.";
+            return;
+        }
+        root.wifiShare = parsed;
+        root.wifiShareState = "ready";
+        root.wifiShareError = "";
     }
 
     // Parses `nmcli -t device show <dev>` once for both cards; the ethernet-only
@@ -328,6 +489,7 @@ Item {
             refreshDelay.stop();
             root.cancelEnableScan();
             root.resetRequested();
+            root.closeWifiShare();
         }
     }
 
@@ -671,5 +833,33 @@ Item {
             root.wifiIp6 = detail.ip6.join(", ");
             wifiDetailProc.buffer = "";
         }
+    }
+
+    // Saved secret of the connected profile. `-s` asks NetworkManager for the
+    // PSK, `-g` keeps the answer to three lines (psk, key management, hidden).
+    // A system-owned profile the session may not read fails here, which the
+    // share block turns into its typed-password fallback.
+    Process {
+        id: wifiSecretProc
+        property string buffer: ""
+        command: ["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show"]
+        stdout: SplitParser { onRead: line => wifiSecretProc.buffer += line + "\n" }
+        onExited: code => root.handleWifiSecret(code)
+    }
+
+    // QR encoder behind the share block. The request goes in on stdin as one
+    // JSON line and the matrix comes back on stdout as one JSON object, so the
+    // password never appears in the process arguments.
+    Process {
+        id: wifiQrProc
+        property string buffer: ""
+        property string message: ""
+        property string request: ""
+        command: ["python3", ShellPaths.wifiQrScript, "encode"]
+        stdinEnabled: true
+        stdout: SplitParser { onRead: line => wifiQrProc.buffer += line + "\n" }
+        stderr: SplitParser { onRead: line => wifiQrProc.message += line + "\n" }
+        onStarted: wifiQrProc.write(wifiQrProc.request + "\n")
+        onExited: code => root.handleWifiShareCode(code)
     }
 }
