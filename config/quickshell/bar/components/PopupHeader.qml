@@ -23,8 +23,11 @@ ColumnLayout {
         elide: Text.ElideRight
     }
 
+    // A sheet without a status line must not reserve one: an invisible Text is
+    // ignored by the layout, so the title keeps the whole block.
     Text {
         Layout.fillWidth: true
+        visible: root.subtitle !== ""
         text: root.subtitle
         color: root.subtitleColor
         font.family: Typography.barFont

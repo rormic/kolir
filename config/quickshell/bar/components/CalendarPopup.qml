@@ -60,7 +60,11 @@ EmbeddedSheet {
     readonly property int formSpacing: 8
 
     // These mirror the content layout below, like the battery sheet.
-    readonly property int titleBlockHeight: 44
+    readonly property int titleBlockHeight: 34
+    // The floating panel's shoulder fillets only occupy the outer panelFlare,
+    // and the content already starts inside them, so this sheet's header can
+    // sit closer to the top edge than the edge sheets' shoulder inset.
+    readonly property int headerTopMargin: 20
     readonly property int contentColumnMargins: 14
     readonly property int contentColumnSpacing: 12
     readonly property int contentBottomReserve: 6
@@ -73,8 +77,6 @@ EmbeddedSheet {
         const d = root.today;
         return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
     }
-    readonly property string todayLabel: Qt.formatDate(
-        root.today, "dddd, d MMMM yyyy")
 
     // Month currently shown by the grid. open() resets it to the real today.
     property int viewYear: new Date().getFullYear()
@@ -129,7 +131,7 @@ EmbeddedSheet {
         - 2 * root.contentColumnMargins - root.cardPadding * 2
 
     panelHeight: Math.min(root.maxPanelHeight,
-        root.contentTopInset + 2 * root.contentColumnMargins
+        root.headerTopMargin + root.contentColumnMargins
         + root.titleBlockHeight + root.contentColumnSpacing
         + root.cardHeight + root.contentColumnSpacing
         + root.detailsCardHeight + root.contentBottomReserve)
@@ -451,7 +453,7 @@ EmbeddedSheet {
     ColumnLayout {
         anchors {
             fill: parent
-            topMargin: root.contentTopInset + root.contentColumnMargins
+            topMargin: root.headerTopMargin
             leftMargin: root.contentColumnMargins
             rightMargin: root.contentColumnMargins
             bottomMargin: root.contentColumnMargins
@@ -462,7 +464,6 @@ EmbeddedSheet {
             Layout.fillWidth: true
             Layout.preferredHeight: root.titleBlockHeight
             title: "Calendar"
-            subtitle: root.todayLabel
         }
 
         // One card, like the night-light and notification rows, holding the
