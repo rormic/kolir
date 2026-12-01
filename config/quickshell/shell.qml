@@ -10,9 +10,9 @@ import "screenshot"
 import "shortcuts"
 
 ShellRoot {
-    // Decorative Bottom-layer screen frame; the bar and its popout stay above
-    // it on the Top layer.
-    Frame {}
+    // The screen frame is painted inside the bar surface (see bar/Bar.qml),
+    // not as its own Bottom-layer window: a Bottom-layer frame is uncovered
+    // by every workspace slide.
     Bar {}
     CaptureHistory {}
     FilePicker {}

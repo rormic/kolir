@@ -2,15 +2,13 @@ pragma ComponentBehavior: Bound
 
 import "../services"
 import "../theme"
-import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
 import QtQuick
 
-// Caelestia-style screen frame, split out of the bar so it can sit below the
-// windows. The surface covers the whole screen and paints the window gaps as
-// a ring around the rounded desktop, so the wallpaper does not show between
-// the screen edges and the first window row.
+// Caelestia-style screen frame, painted by the bar surface around the desktop.
+// It fills the whole surface and draws the window gaps as a ring around the
+// rounded desktop, so the wallpaper does not show between the screen edges
+// and the first window row.
 //
 // FrameService selects between two variants:
 //   - "ring": the classic full frame in the bar colour, with the desktop in a
@@ -19,39 +17,30 @@ import QtQuick
 //     the lower two are black, the side/bottom strips disappear, and the
 //     window sides run flush to the screen edge (gaps_out = 0).
 //
-// The Bottom layer is what removes the border clipping: windows are
-// composited above the frame, so their borders can never be covered or cut
-// by the rounded cut-out. `Dimensions.frame.thickness` must match Hyprland's
-// gap in the ring style and `Dimensions.frame.radius` its rounding + border
-// size in both styles.
-PanelWindow {
+// This used to be its own Bottom-layer `PanelWindow`. A Bottom-layer frame is
+// uncovered by every workspace slide: Hyprland moves whole workspaces
+// horizontally, so the windows pass over the gap ring and the corner
+// spandrels and the chrome vanished for the length of the animation. The bar
+// is a full-screen Top-layer surface, so painting the frame as its first child
+// keeps the chrome above the windows: a slide now happens inside the frame
+// instead of over it. Bar.qml instantiates this below the bar strip and every
+// embedded sheet, which stay on top (a sheet is flush with the physical screen
+// edge and must cover the ring).
+//
+// The line along the desktop edge is not part of this frame: it is the focused
+// window's border (`col.active_border`), Hyprland-owned, and it moves with its
+// window while a workspace slides. A static copy here would fake the focus
+// affordance, so the shell draws only its own chrome.
+//
+// `Dimensions.frame.thickness` must match Hyprland's gap in the ring style and
+// `Dimensions.frame.radius` its rounding + border size in both styles.
+Item {
     id: frame
-
-    WlrLayershell.namespace: "frame"
-    WlrLayershell.layer: WlrLayer.Bottom
-    // The bar reserves a 30px exclusive zone on the Top layer; ignoring
-    // exclusive zones keeps this surface anchored to the full screen instead
-    // of being shifted or shrunk by that reservation.
-    exclusionMode: ExclusionMode.Ignore
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    color: "transparent"
-
-    // Purely decorative: the empty mask leaves the whole surface
-    // click-through, so windows and the desktop keep receiving input through
-    // the frame.
-    mask: Region {}
 
     readonly property int barHeight: Dimensions.bar.height
     readonly property int thickness: Dimensions.frame.thickness
-    // The true window radius: the frame renders underneath the windows, so
-    // its edge no longer has to dodge their borders.
+    // The desktop cut-out radius, shared by the spandrels and the corner-style
+    // outline, so the two meet without a seam.
     readonly property int radius: Dimensions.frame.radius
     // The cut-out starts below the bar plus one frame thickness, exactly
     // where the first window row starts.
@@ -244,7 +233,10 @@ PanelWindow {
 
     // One ring per rounded corner of the cut-out. In the corner style these
     // are the only painted pieces: the top pair shares the bar colour, the
-    // bottom pair is black.
+    // bottom pair is black. The line along the desktop edge is deliberately
+    // not painted here — that is the focused window's `col.active_border`,
+    // owned by Hyprland, and it moves with its window during a workspace
+    // slide. Drawing a static `primary` copy would fake a focus affordance.
     CornerRing {
         corner: 0
         fillColor: frame.ringColor

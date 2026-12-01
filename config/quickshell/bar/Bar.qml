@@ -12,8 +12,8 @@ import QtQuick
 // accepts input on the bar strip; the settings popout is drawn below the
 // strip in this same surface and expands the mask to the whole screen while
 // it is open. The decorative screen frame around the desktop (the window gaps
-// and the rounded cut-out) lives in Frame.qml on the Bottom layer, under the
-// windows, so it can never clip their borders.
+// and the rounded cut-out) is Frame.qml, instantiated first in this surface,
+// so the chrome sits above the windows and a workspace slide passes under it.
 PanelWindow {
     id: bar
     WlrLayershell.namespace: "bar"
@@ -92,6 +92,18 @@ PanelWindow {
            || batteryPopup.modal || notificationCenter.modal || calendarPopup.modal
            || trayMenu.modal || powerPopup.modal)
         ? modalMask : barMask
+
+    // Screen frame chrome, painted before the strip and the sheets in this
+    // surface so they cover it (an open sheet is flush with the screen edge
+    // and must hide the ring). It lives here instead of in a Bottom-layer
+    // window because a workspace slide has to pass *under* the chrome: with
+    // the frame below the windows the slide uncovered the ring for the whole
+    // animation and, in the corner style, the desktop outline (the focused
+    // window's border) slid away with its window. The mask above only limits
+    // input; painting outside it is fine and the surfaces stay click-through.
+    Frame {
+        anchors.fill: parent
+    }
 
     // Bar strip background. Both frame styles paint the same opaque strip:
     // the top corner spandrels in Frame.qml share this colour, so the bar
