@@ -9,43 +9,54 @@ import "../services"
 import "../theme"
 
 // Frozen-frame screenshot overlay. SUPER+X captures the focused monitor to a
-// PNG, this surface shows that still image full-screen, and slurp draws the
-// selection rectangle on top of it. Selecting over a frozen frame means the
-// content behind the choice cannot move, which is the whole point of the
-// feature.
+// PNG, this surface shows that still image full-screen and also owns the
+// selection: dragging cuts a clear hole in the dimmed veil, the loupe follows
+// the cursor with an 8x view of the frozen pixels, and the finished rectangle
+// goes back to the shell script through a one-line result file
+// (`ShellPaths.screenshotSelection`), which crops and copies it. Selecting over
+// a frozen frame means the content behind the choice cannot move, which is the
+// whole point of the feature.
 //
-// The surface lives on the Top layer (below slurp's Overlay layer), is
-// click-through (empty mask) and does not take keyboard focus, so the pointer
-// and Escape both reach slurp. The shell script owns the capture, the slurp
-// invocation and the final crop.
-//
-// slurp never reports pointer motion, so the loupe reads the cursor from
-// `hyprctl cursorpos` while the surface is visible: it shows the frozen pixels
-// around the pointer at 8x, marks the exact pixel under the crosshair and reads
-// that pixel's color. The poll only exists for the few seconds a selection
-// lasts and stops with the surface.
+// The surface lives on the Top layer, takes the pointer (the whole surface is
+// its input region) and grabs the keyboard exclusively so Escape reaches it and
+// the screen underneath cannot be clicked mid-selection. Both are released when
+// it closes. slurp is only used by the script's fallback path, where no shell is
+// running to draw an overlay.
 Scope {
     id: root
 
     property string imagePath: ""
-
-    // `hyprctl cursorpos` reports global coordinates; this surface is laid out
-    // in the captured monitor's local ones. Both values come from the one-shot
-    // monitor probe in open(), so a capture of a secondary output is shown (and
-    // measured) on that output instead of on the default one.
-    property real originX: 0
-    property real originY: 0
     property string monitorName: ""
     property real monitorScale: 1
 
-    // Pointer position in this surface's coordinates.
+    // Pointer position in this surface's coordinates, straight from the pointer
+    // events: the overlay owns the pointer, so the loupe needs no polling.
     property real pointerX: 0
     property real pointerY: 0
     property bool pointerSeen: false
 
+    // Drag state. The hole is the rectangle between the press point and the
+    // pointer; outside it the veil dims the frozen frame.
+    property bool dragging: false
+    property real anchorX: 0
+    property real anchorY: 0
+    // Set once the result has been written; the surface closes right after.
+    property bool answering: false
+
     // Color of the screenshot pixel under the crosshair ("#rrggbb"), read from
     // the frozen PNG so the loupe doubles as a color picker.
     property string pixelColor: ""
+
+    readonly property real holeX: root.dragging ? Math.min(root.anchorX, root.pointerX) : 0
+    readonly property real holeY: root.dragging ? Math.min(root.anchorY, root.pointerY) : 0
+    readonly property real holeWidth: root.dragging ? Math.abs(root.pointerX - root.anchorX) : 0
+    readonly property real holeHeight: root.dragging ? Math.abs(root.pointerY - root.anchorY) : 0
+
+    // The M3 scrim at 45 %: a theme role, so the dim follows the palette, and
+    // dark rather than white, which is what makes the hole stand out in the
+    // dark theme (a white veil turns into a bright wash there) and reads as a
+    // normal screenshot dim over bright content too.
+    readonly property color veilColor: Colors.withAlpha(Colors.scrim, 0.45)
 
     // Screenshot pixels per surface pixel: the PNG holds physical pixels while
     // the layer surface is logical. The frozen image is decoded synchronously,
@@ -61,8 +72,12 @@ Scope {
     readonly property real imageHeight: frozen.implicitHeight > 0
         ? frozen.implicitHeight : win.height * root.imageScale
 
+    property double lastSampleAt: 0
+
     function open(path) {
         root.imagePath = path;
+        root.dragging = false;
+        root.answering = false;
         root.pointerSeen = false;
         root.pixelColor = "";
         // Resolve the monitor before mapping the surface: a layer surface that
@@ -78,6 +93,10 @@ Scope {
         // path keeps them from mapping the surface after the selection ended.
         showFallback.stop();
         root.imagePath = "";
+        root.dragging = false;
+        root.answering = false;
+        root.pointerSeen = false;
+        root.pixelColor = "";
         win.visible = false;
     }
 
@@ -105,8 +124,6 @@ Scope {
         if (!monitor)
             return;
 
-        root.originX = Number(monitor.x) || 0;
-        root.originY = Number(monitor.y) || 0;
         root.monitorName = String(monitor.name || "");
         root.monitorScale = Number(monitor.scale) || 1;
 
@@ -115,21 +132,38 @@ Scope {
             win.screen = screen;
     }
 
-    function updatePointer(text) {
-        const parts = text.trim().split(",");
-        if (parts.length !== 2)
-            return;        const globalX = Number(parts[0]);
-        const globalY = Number(parts[1]);
-        if (!isFinite(globalX) || !isFinite(globalY))
+    function trackPointer(x, y) {
+        root.pointerX = x;
+        root.pointerY = y;
+        root.pointerSeen = true;
+        root.samplePixel();
+    }
+
+    function commit() {
+        const width = Math.round(root.holeWidth);
+        const height = Math.round(root.holeHeight);
+        if (width < 2 || height < 2) {
+            // A click without a drag is a cancel, exactly like slurp.
+            root.cancel();
             return;
+        }
+        root.answer(Math.round(root.holeX) + "," + Math.round(root.holeY)
+            + " " + width + "x" + height);
+    }
 
-        root.pointerX = globalX - root.originX;
-        root.pointerY = globalY - root.originY;
-        root.pointerSeen = root.pointerX >= 0 && root.pointerY >= 0
-            && root.pointerX <= win.width && root.pointerY <= win.height;
+    function cancel() {
+        root.answer("cancelled");
+    }
 
-        if (root.pointerSeen)
-            root.samplePixel();
+    // The script waits for this file. One line keeps the "x,y WxH" format the
+    // crop step already parses, and "cancelled" tells it to exit silently.
+    function answer(text) {
+        if (root.answering)
+            return;
+        root.answering = true;
+        answerProc.command = ["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"",
+            "screenshot", text, ShellPaths.screenshotSelection];
+        answerProc.running = true;
     }
 
     // One 1x1 canvas blits the frozen PNG at the negated cursor offset and
@@ -142,6 +176,13 @@ Scope {
     // keeps one decoded copy per drawn URL for its whole lifetime, and a fresh
     // temp PNG per screenshot would otherwise pile up in memory.
     function samplePixel() {
+        // Pointer events arrive at the device rate (1 kHz mice are common) while
+        // a color sample only has to follow the visible frame.
+        const now = Date.now();
+        if (now - root.lastSampleAt < 30)
+            return;
+        root.lastSampleAt = now;
+
         const probe = probeLoader.probe;
         if (!probe || !probe.available || root.imagePath === "")
             return;
@@ -198,16 +239,16 @@ Scope {
 
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Top
-        // slurp owns the keyboard (Escape) and is composited above this surface
-        // on the Overlay layer; the empty mask keeps the frozen image
-        // click-through so the pointer reaches slurp as well.
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        // The overlay owns the pointer and the keyboard while it is up: the
+        // drag needs the pointer, Escape needs the keys, and the screen
+        // underneath must not react to a click that starts a selection.
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
         WlrLayershell.namespace: "screenshot"
-        mask: Region {}
 
         onVisibleChanged: {
             if (!visible) {
                 root.imagePath = "";
+                root.dragging = false;
                 root.pointerSeen = false;
                 root.pixelColor = "";
             }
@@ -225,24 +266,73 @@ Scope {
             cache: false
         }
 
-        // Selection veil. `screenshot-region.sh` asks slurp for a transparent
-        // background (-b 00000000) and this surface paints slurp's usual white
-        // 25% veil instead, below the loupe: the loupe then shows the frozen
-        // pixels undimmed. The color is fixed rather than a palette role
-        // because it covers the captured screen, not the shell: a theme-follow
-        // veil would shift the frozen image's own colors between themes.
+        // Veil with the selection hole punched out: four rectangles around the
+        // hole cover the rest of the frame, so the selected area keeps its true
+        // colors while everything else is dimmed.
         Rectangle {
-            anchors.fill: parent
-            color: "#40ffffff"
+            x: 0
+            y: 0
+            width: win.width
+            height: root.holeY
+            color: root.veilColor
+        }
+
+        Rectangle {
+            x: 0
+            y: root.holeY + root.holeHeight
+            width: win.width
+            height: Math.max(0, win.height - root.holeY - root.holeHeight)
+            color: root.veilColor
+        }
+
+        Rectangle {
+            x: 0
+            y: root.holeY
+            width: root.holeX
+            height: root.holeHeight
+            color: root.veilColor
+        }
+
+        Rectangle {
+            x: root.holeX + root.holeWidth
+            y: root.holeY
+            width: Math.max(0, win.width - root.holeX - root.holeWidth)
+            height: root.holeHeight
+            color: root.veilColor
+        }
+
+        // Selection border: the theme's primary role, 2 px, over a one pixel
+        // scrim ring. The accent carries the contrast on both bright and dark
+        // content, and the dark ring keeps the edge readable where the primary
+        // happens to match the pixels under it.
+        Rectangle {
+            x: Math.round(root.holeX) - 1
+            y: Math.round(root.holeY) - 1
+            width: Math.round(root.holeWidth) + 2
+            height: Math.round(root.holeHeight) + 2
+            visible: root.dragging && root.holeWidth >= 1 && root.holeHeight >= 1
+            color: "transparent"
+            border.width: 1
+            border.color: Colors.withAlpha(Colors.scrim, 0.55)
+        }
+
+        Rectangle {
+            x: Math.round(root.holeX)
+            y: Math.round(root.holeY)
+            width: Math.round(root.holeWidth)
+            height: Math.round(root.holeHeight)
+            visible: root.dragging && root.holeWidth >= 1 && root.holeHeight >= 1
+            color: "transparent"
+            border.width: 2
+            border.color: Colors.primary
         }
 
         // Loupe: zoomed pixels of the frozen frame around the pointer.
         ClippingRectangle {
             id: loupe
 
-            // Loupe pixels per screenshot pixel. 8 keeps a 22x14 pixel window
-            // readable at a glance without turning the loupe into a second
-            // screen.
+            // Logical loupe pixels per screenshot pixel
+            // (magnification / devicePixelRatio).
             readonly property int magnification: 8
             // Offset from the pointer and the margin the loupe keeps from the
             // screen edges; it flips to the other side instead of clipping.
@@ -448,6 +538,50 @@ Scope {
                 height: 1
             }
         }
+
+        // The selection itself: a drag from the press point to the release
+        // point, a right click or Escape cancels, and a click without a drag
+        // cancels like slurp does. The surface owns the pointer, so no polling
+        // is involved and the loupe follows at the device's own rate.
+        MouseArea {
+            id: input
+
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            hoverEnabled: true
+            cursorShape: Qt.CrossCursor
+
+            onEntered: root.trackPointer(mouseX, mouseY)
+            onPositionChanged: root.trackPointer(mouseX, mouseY)
+            onExited: {
+                if (!root.dragging)
+                    root.pointerSeen = false;
+            }
+            onPressed: mouse => {
+                root.trackPointer(mouse.x, mouse.y);
+                if (mouse.button === Qt.RightButton) {
+                    root.cancel();
+                    return;
+                }
+                if (mouse.button !== Qt.LeftButton)
+                    return;
+                root.anchorX = mouse.x;
+                root.anchorY = mouse.y;
+                root.dragging = true;
+            }
+            onReleased: mouse => {
+                if (mouse.button !== Qt.LeftButton || !root.dragging)
+                    return;
+                root.trackPointer(mouse.x, mouse.y);
+                root.commit();
+            }
+        }
+
+        Item {
+            anchors.fill: parent
+            focus: true
+            Keys.onEscapePressed: root.cancel()
+        }
     }
 
     Process {
@@ -470,20 +604,11 @@ Scope {
         onTriggered: root.reveal()
     }
 
-    // slurp does not expose pointer motion and Hyprland has no cursor event, so
-    // one long-lived sampler streams the position while the overlay is up:
-    // `hyprctl cursorpos` costs ~6 ms of process time per sample, which at
-    // pointer rate both lags and burns CPU, while the helper reads the same
-    // socket directly (~0.05 ms) and prints only on movement. Quickshell stops
-    // it with the surface; the helper also exits on its own when the shell it
-    // belongs to disappears.
+    // Writes the answer the script is waiting for, then closes the surface.
     Process {
-        id: pointerProc
+        id: answerProc
 
-        running: win.visible
-        command: ["python3", ShellPaths.pointerWatch]
-        stdout: SplitParser {
-            onRead: line => root.updatePointer(line)
-        }
+        command: ["true"]
+        onExited: root.close()
     }
 }

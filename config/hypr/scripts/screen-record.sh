@@ -267,7 +267,7 @@ start_recording() {
 		exit 1
 	}
 
-	base="$REC_DIR/rec_$(date +%Y-%m-%d_%H-%M-%S)"
+	base="$REC_DIR/recording_$(date +%Y-%m-%d_%H-%M-%S)"
 	out="$base.mp4"
 	n=1
 	while [ -e "$out" ]; do

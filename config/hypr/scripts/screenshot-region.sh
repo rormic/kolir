@@ -29,9 +29,12 @@ TMP_DIR="${XDG_RUNTIME_DIR:-/tmp}"
 SHOT_DIR="${KOLIR_SHOT_DIR:-$HOME/Pictures/Screenshots}"
 SHOT=$(mktemp --suffix=.png "$TMP_DIR/kolir-screenshot-XXXXXX") || exit 1
 CROP=""
+LOCK_DIR="$TMP_DIR/kolir"
+# Вибір, який оверлей пише для цього запуску (ShellPaths.screenshotSelection).
+SELECTION="$LOCK_DIR/screenshot-selection"
 cleanup() {
 	[ -n "$CROP" ] && rm -f "$CROP"
-	rm -f "$SHOT"
+	rm -f "$SHOT" "${SELECTION:-}"
 	# На випадок, якщо скрипт перервали до завершення вибору.
 	if command -v qs >/dev/null 2>&1; then
 		qs -p "$QS_CONFIG" ipc call screenshot close >/dev/null 2>&1 || true
@@ -48,7 +51,6 @@ trap 'exit 1' INT TERM
 # успадковувати: інакше вони тримали б lock після виходу скрипта, і наступні
 # натискання SUPER+X мовчки виходили на flock. Тому 9>&- у всіх довгоживучих
 # викликах.
-LOCK_DIR="$TMP_DIR/kolir"
 LOCK_FILE="$LOCK_DIR/screenshot.lock"
 mkdir -p "$LOCK_DIR" 2>/dev/null || true
 exec 9>"$LOCK_FILE" || exit 1
@@ -67,7 +69,7 @@ notify_error() {
 save_shot() {
 	[ -n "${1:-}" ] || return 0
 	mkdir -p "$SHOT_DIR" 2>/dev/null || return 0
-	base="$SHOT_DIR/shot_$(date +%Y-%m-%d_%H-%M-%S)"
+	base="$SHOT_DIR/screenshot_$(date +%Y-%m-%d_%H-%M-%S)"
 	out="$base.png"
 	n=1
 	while [ -e "$out" ]; do
@@ -90,8 +92,9 @@ if ! grim -o "$mon" -l 0 "$SHOT" 2>/dev/null; then
 	exit 1
 fi
 
-# Показати заморожений кадр. Зображення в оверлеї декодується синхронно,
-# тож чекаємо лише на мапінг шару в hyprctl layers, перш ніж запускати slurp.
+# Показати заморожений кадр. Зображення в оверлеї декодується синхронно, і сам
+# оверлей веде виділення, тож чекаємо лише на мапінг шару в hyprctl layers.
+rm -f "$SELECTION"
 overlay_ready=0
 if command -v qs >/dev/null 2>&1; then
 	if qs -p "$QS_CONFIG" ipc call screenshot open "$SHOT" >/dev/null 2>&1; then
@@ -108,15 +111,31 @@ if command -v qs >/dev/null 2>&1; then
 fi
 
 if [ "$overlay_ready" -eq 1 ]; then
-	# -b 00000000: slurp не малює свою білу «димку» над замороженим кадром.
-	# Її малює сам оверлей (під лупою), тому лупа показує справжні пікселі.
-	region=$(slurp -b 00000000 -f '%X,%Y %Wx%H' </dev/null 9>&- 2>/dev/null) || region=""
+	# Оверлей сам тягне «вікно» в димці (з лупою) і пише результат у
+	# $SELECTION: "x,y WxH" у логічних координатах поверхні або "cancelled".
+	# Тут лишається тільки дочекатися відповіді; таймаут у 120 с страхує від
+	# зависання, а зниклий шар — від мертвої оболонки.
+	region=""
+	i=0
+	while [ "$i" -lt 2400 ]; do
+		if [ -s "$SELECTION" ]; then
+			region=$(cat "$SELECTION")
+			break
+		fi
+		sleep 0.05
+		i=$((i + 1))
+		if [ $((i % 20)) -eq 0 ] && ! hyprctl layers -j 2>/dev/null | grep -q '"screenshot"'; then
+			break
+		fi
+	done
 	qs -p "$QS_CONFIG" ipc call screenshot close >/dev/null 2>&1 || true
 
-	if [ -z "$region" ]; then
-		# Escape або помилка slurp: вибір скасовано, нічого не робимо.
+	case "$region" in
+	'' | cancelled)
+		# Escape, ПКМ, клік без протягування або оболонка, що зникла.
 		exit 0
-	fi
+		;;
+	esac
 else
 	# Оверлей недоступний (наприклад, оболонка не запущена): старе живе
 	# виділення, як до появи замороженого кадру.

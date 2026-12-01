@@ -29,10 +29,6 @@ QtObject {
     readonly property string deviceBatteryScript: Quickshell.shellPath("scripts/device-battery/main.py")
     readonly property string deviceBatteryState: home + "/.cache/quickshell/device-battery.json"
 
-    // Cursor sampler for the screenshot loupe: prints the pointer position on
-    // every change while slurp owns the pointer.
-    readonly property string pointerWatch: Quickshell.shellPath("scripts/pointer-watch.py")
-
     // Quickshell cache directory shared by the persisted UI state files.
     readonly property string quickshellCache: home + "/.cache/quickshell"
 
@@ -93,6 +89,12 @@ QtObject {
 
     // Keep-awake state owned by CaffeineService.
     readonly property string caffeineState: runtimeStateDir + "/caffeine.json"
+
+    // Selection written by ScreenshotOverlay and read by screenshot-region.sh:
+    // one line, either "x,y WxH" (surface coordinates) or "cancelled". Only one
+    // capture runs at a time (the script's flock), so a fixed path cannot be
+    // confused between requests.
+    readonly property string screenshotSelection: runtimeStateDir + "/screenshot-selection"
 
     // Base of the FilePicker result files VpnService watches for a profile
     // import. The picker is shared with the portal and the wallpaper grid, so
