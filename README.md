@@ -1,63 +1,66 @@
+<div align="center">
+
 # kolir
 
-A Material 3 desktop for Arch Linux on Wayland: Hyprland (Lua config) plus a
-custom Quickshell bar, launcher, notifications, OSDs, and settings. Matugen
-derives a neutral palette from the wallpaper and updates Hyprland, Foot,
-GTK, and Quickshell.
+**A Material 3 desktop for Arch Linux.**
+Hyprland configured in Lua, a hand-built Quickshell shell, and a palette that follows your wallpaper.
 
-**Phase 1:** install from a git checkout with `kolir setup`. There is no AUR
-package yet, and the CLI never installs packages or writes outside your home
-directory.
+<img src="assets/preview.webp" alt="kolir desktop: bar, screen frame and launcher" width="100%">
 
-## Requirements
+</div>
 
-- Arch Linux with a Wayland session (Hyprland).
-- Python 3.11+ (`python3` with `tomllib`) and `zsh`. `git` is only needed for a
-  checkout (version reporting and updates); a package ships `.version`.
-- The desktop stack: Hyprland, Quickshell, Matugen, awww, Foot, Hyprlock,
-  Hypridle, Hyprsunset, brightnessctl, ddcutil, wl-clipboard, grim, slurp,
-  libnotify, and either wf-recorder or wl-screenrec for recording.
-- Optional: `ffmpeg` (lock background, capture previews and video frames),
-  `mpvpaper` (AUR; video wallpapers), `cliphist`
-  (clipboard history),
-  `libcanberra` (`canberra-gtk-play`) or `pw-play`/`paplay` (event sounds),
-  NetworkManager (`nmcli`), BlueZ (`bluetoothctl`), `upower` (battery
-  indicator on laptops), `python-dbus` + `python-gobject` (exact Bluetooth
-  headset battery and the portal file picker), `hyprpicker`, `zenity`,
-  `nautilus`,
-  `playerctl` (media keys), the `mocu-xcursor` theme, and KDE Connect.
-- Fonts/icons: `ttf-google-sans` (AUR; bar interface),
-  `ttf-material-symbols-variable` (official; bar and launcher icons as Material
-  Symbols Rounded ligatures), `ttf-googlesanscode-nerd` (official; terminal) or
-  `ttf-google-sans-code-nf` (AUR; the same terminal family), and
-  `papirus-icon-theme` (official; tray and application icons). Foot falls back
-  to DejaVu. Google Sans Flex (launcher and lock screen) has no package: install
-  it by hand or pick another family in Settings → Fonts, which can replace the
-  interface and terminal families (the bar, launcher, Foot and Obsidian; the
-  lock screen deliberately keeps Google Sans Flex). `fc-list` from fontconfig
-  supplies the installed list.
+kolir is a complete Wayland session, not just a set of dotfiles: the bar, launcher, notifications, settings, sheets, file picker and capture tools are one Quickshell codebase with a single visual language. Matugen turns the current wallpaper into a neutral Material 3 palette and repaints Hyprland, Foot, GTK, the shell, Obsidian and Anki with it.
 
-`kolir doctor` reports missing required tools as errors and missing optional
-tools as warnings. `kolir setup` offers to install the optional packages (and
-`kolir setup --optional` does it unattended); required packages are never
-installed by the CLI, because a checkout cannot know how your system is built.
+Install from a checkout with `kolir setup`. There is no AUR package yet, and the CLI never installs packages or writes outside your home directory.
 
-## Install from a checkout
+## What's inside
+
+- **Bar** — a 30 px full-screen surface that also hosts the settings popout, so every panel shares one opaque, frame-fused surface.
+- **Launcher** — scored app search, math, clipboard history, `.` quick notes to Obsidian, and layout-independent typing (`вуфвдщсл` finds *Deadlock* on a Ukrainian layout).
+- **Sheets** — notifications, sound with an app mixer, night light, battery, calendar, tray menu and power, each revealed as an M3 container transform.
+- **Calendar** — local events plus an optional Google account (read + add, OAuth handled by a bundled helper).
+- **Wallpaper** — images with awww, video with mpvpaper, one grid picker, Random, and timed rotation that can match the light/dark theme.
+- **Appearance** — ten Matugen schemes, contrast, Auto by sunrise/sunset, cursor pairing and a live palette crossfade.
+- **Capture** — `SUPER+X` freezes the screen and lets you drag a region with a pixel loupe; `SUPER+SHIFT+V` opens the capture history; recordings and screenshots land in one grid.
+- **File picker** — the same grid doubles as the `xdg-desktop-portal` FileChooser, so GTK, Qt and Firefox use it everywhere.
+- **Devices** — NetworkManager VPN plus Tailscale, Bluetooth with exact headset battery, hybrid brightness, battery charge bloom, keep-awake.
+- **Frame** — a decorative screen frame in `ring` or `corners`, with Hyprland's outer gaps kept in sync.
+
+<div align="center">
+<img src="assets/preview-appearance.webp" alt="Appearance page: scheme swatches, contrast, theme mode, screen frame and wallpaper rotation" width="100%">
+<sub>Appearance — scheme swatches, contrast, Auto light/dark, screen frame and wallpaper rotation.</sub>
+</div>
+
+## Quick start
 
 ```sh
 git clone https://github.com/ZaViBiS/kolir.git
 cd kolir
-tools/kolir.py setup          # or: ./bin/kolir setup
+
+./bin/kolir setup --dry-run   # show every change first
+./bin/kolir setup             # symlinks, stubs, portal glue, user units
+./bin/kolir doctor            # required tools, links, generated files
 ```
 
-Until the phase-2 package installs `/usr/bin/kolir`, run the CLI as
-`./bin/kolir` or `tools/kolir.py`; the examples below use `kolir` for brevity.
+Then log in to Hyprland (or `hyprctl reload` in a running session) and start the shell with `./bin/kolir reload`. Pick a wallpaper with `SUPER+CTRL+T` so Matugen has something to sample.
 
-`setup` asks before changing anything, backs up every file/symlink it replaces
-to `<path>.bak.YYYYmmdd-HHMMSS`, and is safe to re-run: a configured machine
-reports "no changes".
+`setup` always asks before changing anything, backs up every file it replaces to `<path>.bak.YYYYmmdd-HHMMSS`, and is safe to re-run — a configured machine reports "no changes". Until the phase-2 package installs `/usr/bin/kolir`, call the CLI as `./bin/kolir` or `tools/kolir.py`.
 
-Useful options:
+## Commands
+
+```sh
+kolir setup [options]              # create or refresh the per-user glue
+kolir doctor                       # check commands, links, generated files, Hyprland
+kolir reload [--colors]            # reload Hyprland and restart Quickshell
+kolir shell                        # run qs -p <root>/config/quickshell
+kolir ipc <target> <method> [...]  # talk to the running shell
+kolir wallpaper status|set|random|backend
+kolir version
+kolir uninstall-user [--dry-run]   # remove only glue that points into <root>
+```
+
+<details>
+<summary><b>Setup options</b></summary>
 
 | Option | Effect |
 | --- | --- |
@@ -69,155 +72,44 @@ Useful options:
 | `--obsidian PATH` | Enable Obsidian theming for a vault or an explicit `.css` file |
 | `--obsidian-output FILE` | Enable Obsidian theming writing to `FILE` |
 | `--no-obsidian` | Leave Obsidian theming untouched |
-| `--auto-reload` | Install/enable the `kolir-reload` systemd user units |
+| `--auto-reload` | Install and enable the `kolir-reload` systemd user units |
 | `--no-systemd` | Write the units but skip `systemctl` actions |
 | `--optional` | Install the missing optional packages without asking |
 | `--no-optional` | Do not offer to install the optional packages |
 
-What it creates:
+It creates the Hyprland, Matugen, MPV and Foot glue, `~/Pictures/wallpaper`, the user-level XDG Desktop Portal FileChooser backend, and enables `hypridle.service` and `hyprsunset.service`. `~/.config/hypr/user.lua`, `matugen/config.toml`, real template directories, `gtk.css`, generated colors and `~/.zshrc` are never overwritten.
 
-- Symlinks: `~/.config/hypr/{hyprland.lua,scripts,hyprsunset.conf,hyprlock.conf,hypridle.conf}`,
-  `~/.config/mpv/mpv.conf`, `~/.config/matugen/hyprlock.toml`, and
-  `~/.config/matugen/templates` when that path is absent.
-- Copies only when absent: `~/.config/matugen/config.toml`,
-  `~/.config/hypr/user.lua`, `~/.config/hypr/hyprlock-colors.conf`,
-  `~/.config/quickshell/colors.json`, `~/.config/gtk-3.0/gtk.css`,
-  `~/.config/gtk-4.0/gtk.css`, and `~/.cache/current_theme` (`dark`).
-- A stable `~/.config/foot/foot.ini` loader plus an empty
-  `~/.config/foot/colors.ini` (Matugen's output) and a comment-only
-  `~/.config/foot/font.ini` (Settings → Fonts).
-- `<root>/.version`, used by `kolir version` and the auto-reload unit.
-- `~/Pictures/wallpaper`, the folder the wallpaper picker opens first.
-- With `--anki`, a symlink `~/.local/share/Anki2/addons21/kolir_skin` into this
-  checkout, so Anki picks up the shell's palette, font and shapes.
-- A user-level XDG Desktop Portal FileChooser backend:
-  `~/.local/share/xdg-desktop-portal/portals/kolir.portal`,
-  `~/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.kolir.service`,
-  and (only when absent) `~/.config/xdg-desktop-portal/hyprland-portals.conf`.
-- Enables `hypridle.service` (`systemctl --user enable --now`) unless
-  `--no-systemd` is passed.
-- Lists the optional packages that are still missing (`cliphist`, `ffmpeg`,
-  `mpvpaper`, `upower`, `hyprpicker`, `zenity`, KDE Connect, the
-  `mocu-xcursor` theme, …)
-  and asks whether to install them. Nothing is installed without an explicit
-  "yes"; `--yes` leaves them alone, `--optional` installs them unattended, and
-  `--no-optional` skips the question. `paru`/`yay` is used when present so the
-  AUR-only `wl-screenrec`/`mocu-xcursor`/`mpvpaper` resolve too, otherwise
-  `pacman` handles the repository packages.
+</details>
 
-A real `~/.config/matugen/templates` directory is kept: missing shipped
-templates are added as individual symlinks, and your files are never
-overwritten. Obsidian has **no default vault path**; it is configured only when
-you pass a path (or answer "yes" and enter one) — see [Obsidian](#obsidian)
-below.
+<details>
+<summary><b>Requirements</b></summary>
 
-### Obsidian
+- Arch Linux with a Wayland session (Hyprland), Python 3.11+ and `zsh`.
+- Desktop stack: Hyprland, Quickshell, Matugen, awww, Foot, Hyprlock, Hypridle, Hyprsunset, brightnessctl, ddcutil, wl-clipboard, grim, slurp, libnotify, and `wf-recorder` or `wl-screenrec`.
+- Optional: `ffmpeg`, `mpvpaper` (AUR, video wallpapers), `cliphist`, `libcanberra`/`pw-play`/`paplay`, NetworkManager, BlueZ, `upower`, `python-dbus` + `python-gobject`, `hyprpicker`, `zenity`, `nautilus`, `playerctl`, the `mocu-xcursor` theme, KDE Connect.
+- Fonts and icons: `ttf-google-sans` (AUR), `ttf-material-symbols-variable`, `ttf-googlesanscode-nerd` or `ttf-google-sans-code-nf` (AUR), `papirus-icon-theme`. Google Sans Flex has no package; install it by hand or pick another family in Settings → Fonts.
 
-Obsidian theming is opt-in because the vault path cannot be guessed:
+`kolir doctor` reports missing required tools as errors and optional ones as warnings. `setup` offers to install the optional packages (`--optional` does it unattended); required packages are never installed for you.
+
+</details>
+
+<details>
+<summary><b>Obsidian and Anki</b></summary>
+
+Obsidian has no default vault and is opt-in:
 
 ```sh
 kolir setup --obsidian ~/Documents/MyVault
 ```
 
-This appends a `[templates.obsidian]` block that writes
-`<vault>/.obsidian/snippets/matugen.css` (use `--obsidian-output FILE` for an
-explicit file). Matugen only writes the CSS; Obsidian does not load a new
-snippet by itself. Enable it once in Obsidian:
+This appends a `[templates.obsidian]` block that writes `<vault>/.obsidian/snippets/matugen.css`. Enable it once in **Settings → Appearance → CSS snippets**; `kolir doctor` warns while the snippet is missing or disabled.
 
-**Settings → Appearance → CSS snippets** → **Refresh** → switch **matugen** on.
+`kolir setup --anki` links a skin add-on into Anki's user add-on folder. It only reads the shell state (`colors.json`, `current_theme`, the chosen fonts) and repaints the deck list, reviewer, menus, dialogs and browser within a couple of seconds of a change. Card CSS is left alone, so downloaded decks keep their own look.
 
-If the file does not exist yet, run `kolir reload --colors` first. `kolir
-doctor` warns while the configured snippet is missing or disabled.
+</details>
 
-## First run
-
-1. `kolir setup` creates `~/.config/hypr/user.lua` from the example if it is
-   missing. If you already have one, replace its old `quickshell -p ...`
-   autostart with `sh ~/.config/hypr/scripts/launch-shell.sh`; `kolir doctor`
-   warns when the old path is still present. The example also starts
-   `awww-daemon`.
-2. Log in to Hyprland (or run `hyprctl reload` in an existing session).
-3. Start or restart the shell with `kolir reload`, or start it directly with
-   `kolir shell`.
-4. Set a wallpaper with `SUPER+CTRL+ALT+T` (random) or `SUPER+CTRL+T` (picker)
-   so Matugen can generate colors. The picker's **Images** chip lists awww
-   stills; **Videos** lists mpvpaper clips (the AUR package is optional) and
-   samples a frame for the palette. With no video picked yet, the last image
-   stays as the fallback.
-5. Run `kolir doctor` and fix any errors before reporting problems.
-
-Screenshots (`SUPER+X`) are copied to the clipboard and saved under
-`~/Pictures/Screenshots`; recordings keep going to `~/Videos/Recordings`.
-
-## File picker
-
-GTK and Qt applications that use `xdg-desktop-portal` get the same Quickshell
-picker as the wallpaper grid instead of the GTK dialog. `kolir setup` installs
-the user-level backend and selects it in `hyprland-portals.conf`; `hyprland.lua`
-sets `GTK_USE_PORTAL=1` and `QT_QPA_PLATFORMTHEME=xdgdesktopportal`, which also
-covers Firefox's default file-picker behaviour. Restart the portal after setup
-(or log in again):
-
-```sh
-systemctl --user restart xdg-desktop-portal.service
-```
-
-The picker supports opening one or many files, choosing a folder, saving a file
-and saving a list of files, with portal filters, path completion and
-Escape/outside-click cancellation. When the shell is not running the dialog is
-cancelled and a notification explains why; the wallpaper hotkey keeps its
-Zenity fallback for that case.
-`SUPER+SHIFT+V` opens the capture history grid, where the newest files are
-shown first: `Enter` opens, `C` copies an image (or a recording's path), and
-`Del` deletes after a second confirmation. Set `KOLIR_SHOT_DIR` or
-`KOLIR_REC_DIR` to point either helper at another folder.
-
-## Anki
-
-`kolir setup --anki` links a skin add-on into Anki's user add-on folder. It is
-a pure consumer of the shell state: it reads `~/.config/quickshell/colors.json`,
-`~/.cache/current_theme` and the font chosen in Settings → Fonts, and paints
-Anki with them — the deck list, the overview, the review answer bar, menus,
-dialogs, the browser and the editor. Note-type card CSS is left alone, so a
-downloaded deck keeps its own look.
-
-Anki is pinned to the shell's light/dark mode (one palette, not a pair). A new
-wallpaper, a theme flip or a different interface font reaches Anki within a
-couple of seconds without a restart, and `Tools → Reload kolir skin` forces it.
-Settings live in the add-on's own config (Tools → Add-ons → kolir skin →
-Config): `enabled`, `forceTheme`, `liveReload`, `font`, `monoFont`.
-
-Remove a third-party skin before enabling this one; two skins patching the same
-Anki tables fight. `kolir doctor` reports whether the link is in place, and
-`kolir uninstall-user` removes it again.
-
-## Commands
-
-```sh
-kolir setup [options]     # create/refresh the per-user glue
-kolir doctor              # check commands, links, generated files, Hyprland
-kolir reload [--colors] [--no-shell]
-                          # reload Hyprland + restart Quickshell; --colors
-                          # regenerates the palette first
-kolir shell [args...]     # exec qs -p <root>/config/quickshell
-kolir ipc <target> <method> [args...]
-                          # forward an IPC call to the running shell
-kolir wallpaper status    # print the engine and the last image/video as JSON
-kolir wallpaper backend <awww|mpvpaper> [--no-colors]
-                          # switch between image and video wallpapers
-kolir wallpaper set <file> [--no-colors]
-                          # apply an image or video (the engine follows the type)
-kolir wallpaper random    # random wallpaper for the active engine
-kolir version             # .version, else git describe, else "unknown"
-kolir uninstall-user [--dry-run]
-                          # remove only glue that still points into <root>
-```
-
-`kolir` resolves `<root>` from `$KOLIR_ROOT`, then the checkout around the
-script, then `/usr/share/kolir` (future package layout). The same resolution is
-available to shell helpers through `config/hypr/scripts/lib/root.sh`.
-
-## Update
+<details>
+<summary><b>Update and uninstall</b></summary>
 
 ```sh
 cd /path/to/kolir
@@ -225,45 +117,26 @@ git pull
 kolir reload
 ```
 
-`kolir setup` only needs to be re-run after a root move or to pick up new
-per-user glue (for example a new shipped Matugen template). With
-`setup --auto-reload`, the user path unit watches `<root>/.version` and the
-current git ref and runs `kolir reload` automatically; `--no-systemd` keeps the
-units but skips `systemctl`.
-
-An AUR package is planned for phase 2 and is **not available yet**. Until then,
-the checkout is the installation.
-
-## Uninstall
+Re-run `kolir setup` only after a root move or to pick up new per-user glue. With `setup --auto-reload`, a user path unit watches `.version` and the current git ref and reloads for you.
 
 ```sh
-kolir uninstall-user --dry-run   # report first
+kolir uninstall-user --dry-run
 kolir uninstall-user
 ```
 
-This removes only symlinks/loaders/units that still point into the current
-root. `user.lua`, the Matugen config and templates, generated colors,
-`~/.cache/current_theme`, the GTK import stubs, and `~/.zshrc` are left in
-place; timestamped `.bak.*` backups are never deleted automatically. Delete the
-checkout itself when you are done.
+Only symlinks, loaders and units that still point into the current root are removed. `user.lua`, the Matugen config and templates, generated colors, GTK stubs, `~/.zshrc` and `.bak.*` backups stay.
 
-## Credits
+</details>
 
-The shell, the scripts and the configuration were written for kolir. Other
-Wayland and Quickshell setups were studied as architectural references.
+## Documentation
 
-The desktop itself is a set of separate programs (Hyprland, Quickshell,
-Matugen, awww, Foot, …) with their own licenses and maintainers. They are not
-bundled with kolir; see [THIRD-PARTY.md](THIRD-PARTY.md) for the full list.
+- [AGENTS.md](AGENTS.md) — the full architecture, data flow, conventions and verification guide.
+- [THIRD-PARTY.md](THIRD-PARTY.md) — every program and snippet kolir builds on, with its license.
 
-## License
+## Credits and license
 
-kolir is Copyright (C) 2025-2026 rormic and is licensed under the
-**GNU General Public License, version 3 only** (`GPL-3.0-only`).
-See [LICENSE](LICENSE) for the full text.
+The shell, the scripts and the configuration were written for kolir; other Wayland and Quickshell setups were studied as architectural references. The desktop itself is a set of separate programs with their own licenses and maintainers — they are not bundled here.
 
-A small amount of third-party material is included: `zshrc` is derived from
-the Oh My Zsh template (MIT), `config/hypr/hyprland.lua` from the Hyprland
-example config (BSD-3-Clause), and `config/matugen/templates/obsidian.css` is a
-verbatim copy of the Matugen themes template (MIT). Their notices are
-reproduced in [THIRD-PARTY.md](THIRD-PARTY.md).
+kolir is Copyright (C) 2025–2026 rormic and is licensed under the **GNU General Public License, version 3 only** (`GPL-3.0-only`). See [LICENSE](LICENSE) for the full text.
+
+`zshrc` is derived from the Oh My Zsh template (MIT), `config/hypr/hyprland.lua` from the Hyprland example config (BSD-3-Clause), and `config/matugen/templates/obsidian.css` is a verbatim copy of the Matugen themes template (MIT). Their notices are reproduced in [THIRD-PARTY.md](THIRD-PARTY.md).
