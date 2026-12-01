@@ -167,6 +167,7 @@ Item {
                 activeDevice: root.out
                 activeMuted: root.out ? root.out.muted : AudioService.muted
                 activeVolume: root.outVolume
+                maxVolume: AudioService.maxVolume
                 iconResolver: device => root.iconFor("out", device)
                 volumeFor: device => AudioService.volumePercent(device)
                 mutedIcon: Icons.volumeOff
@@ -192,6 +193,7 @@ Item {
                 activeDevice: root.inp
                 activeMuted: root.inp ? root.inp.muted : false
                 activeVolume: root.inVolume
+                maxVolume: AudioService.maxVolume
                 iconResolver: device => root.iconFor("in", device)
                 volumeFor: device => AudioService.volumePercent(device)
                 mutedIcon: Icons.micOff
@@ -212,6 +214,7 @@ Item {
             // while nothing is playing. The section caps its own viewport at
             // three rows and still contributes to contentHeight.
             AudioStreamList {
+                maxValue: AudioService.maxVolume
                 onMuteClicked: key => AudioService.toggleStreamMute(root.streamIndices(key))
                 onVolumeMoved: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)
                 onVolumeDragStarted: (key, value) => AudioService.setStreamVolume(root.streamIndices(key), value)

@@ -15,6 +15,9 @@ ColumnLayout {
     // can bind fake groups to it.
     property var groups: AudioService.streamGroups
     property int maxRows: 3
+    // Ceiling passed to every row's slider (AudioService.maxVolume when the
+    // sound sheet is the caller).
+    property real maxValue: 100
 
     readonly property int rowHeight: 82
     readonly property int rowSpacing: 2
@@ -153,6 +156,7 @@ ColumnLayout {
                 level: appVolume
                 muted: appMuted
                 corked: appCorked
+                maxValue: root.maxValue
 
                 onMuteClicked: key => root.muteClicked(key)
                 onVolumeMoved: (key, value) => root.volumeMoved(key, value)

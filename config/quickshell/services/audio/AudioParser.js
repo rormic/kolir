@@ -8,8 +8,9 @@
 // guards plus their console diagnostics stay in the service, so the file also
 // runs under node for comparison tests (see AGENTS.md).
 
-function clampPercent(value) {
-    return Math.max(0, Math.min(100, Math.round(value)))
+function clampPercent(value, max) {
+    const limit = typeof max === "number" && max > 0 ? max : 100;
+    return Math.max(0, Math.min(limit, Math.round(value)))
 }
 
 function volumePercent(device) {
@@ -18,7 +19,9 @@ function volumePercent(device) {
     const values = device.channels.map(ch => parseInt(String(ch.value_percent ?? "0").replace("%", ""), 10));
     if (values.length === 0 || values.some(isNaN))
         return 0;
-    return clampPercent(values.reduce((a, b) => a + b, 0) / values.length);
+    // No upper clamp: PipeWire lets a sink or stream go above 100%, and
+    // AudioService owns the actual ceiling (its `maxVolume`).
+    return Math.max(0, Math.round(values.reduce((a, b) => a + b, 0) / values.length));
 }
 
 function channelList(volume) {
@@ -112,7 +115,8 @@ function streamsFromList(parsed) {
 // One row per application, first-seen order. `volume` is the rounded average of
 // the group's streams (they normally share a level, so the average is stable),
 // while `muted`/`corked` are only true when every stream in the group is.
-function streamGroups(streams) {
+// `max` is the caller's ceiling for the averaged level (default 100%).
+function streamGroups(streams, max) {
     const groups = [];
     const byKey = new Map();
 
@@ -147,7 +151,7 @@ function streamGroups(streams) {
     }
 
     for (const group of groups)
-        group.volume = clampPercent(group.volume / group.count);
+        group.volume = clampPercent(group.volume / group.count, max);
 
     return groups;
 }

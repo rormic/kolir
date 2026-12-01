@@ -470,9 +470,11 @@ hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true, descrip
 hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "Resize the window" })
 
 -- Laptop multimedia keys for volume and LCD brightness
+-- `-l 1.5` keeps the 150% ceiling the shell uses (AudioService.maxVolume):
+-- wpctl's default limit of 1.0 would stop the keys at unity gain.
 hl.bind(
 	"XF86AudioRaiseVolume",
-	hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 2%+"),
+	hl.dsp.exec_cmd("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 2%+"),
 	{ locked = true, repeating = true, description = "Raise the volume" }
 )
 hl.bind(

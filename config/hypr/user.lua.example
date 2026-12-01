@@ -76,12 +76,13 @@ local mainMod = "SUPER"
 -- example:
 -- hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("foot -e btop"), { description = "Open system monitor" })
 
--- volume step 2% (overrides the shared 5% bindings)
+-- volume step 2% (overrides the shared 5% bindings). `-l 1.5` is the 150%
+-- ceiling the shell uses (AudioService.maxVolume), not wpctl's default 1.0.
 hl.unbind("XF86AudioRaiseVolume")
 hl.unbind("XF86AudioLowerVolume")
 hl.bind(
 	"XF86AudioRaiseVolume",
-	hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 2%+"),
+	hl.dsp.exec_cmd("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 2%+"),
 	{ locked = true, repeating = true, description = "Raise the volume" }
 )
 hl.bind(

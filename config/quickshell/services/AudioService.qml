@@ -6,6 +6,13 @@ import "audio/AudioParser.js" as AudioParser
 QtObject {
     id: root
 
+    // PipeWire allows amplification above unity gain (its `PA_VOLUME_UI_MAX`),
+    // and wpctl caps slider moves at the same 150%. The shell follows that
+    // ceiling instead of stopping at 100%, so a quiet sink or application can
+    // be boosted. 100% stays the normal level; everything above it is overdrive
+    // and the sliders mark it with a unity tick.
+    readonly property int maxVolume: 150
+
     // Legacy / compatibility surface: state of the *default output*.
     // Kept intact for Volume.qml and VolumeOsd.qml.
     property int volume: 0
@@ -29,7 +36,7 @@ QtObject {
     // application, so a browser with several tabs is one entry instead of five.
     // It stays a binding so a subscriber refresh repaints the rows.
     property var streams: []
-    readonly property var streamGroups: AudioParser.streamGroups(root.streams)
+    readonly property var streamGroups: AudioParser.streamGroups(root.streams, root.maxVolume)
 
     readonly property var activeSink: root.sinks.find(s => s.isDefault)
     readonly property var activeSource: root.sources.find(s => s.isDefault)
@@ -125,7 +132,7 @@ QtObject {
     // Pure parsing helpers live in audio/AudioParser.js. These wrappers keep
     // the service API (and the JSON guards with their diagnostics) intact.
     function clampPercent(value) {
-        return AudioParser.clampPercent(value);
+        return AudioParser.clampPercent(value, root.maxVolume);
     }
 
     function volumePercent(device) {
@@ -296,7 +303,7 @@ QtObject {
             return;
 
         const devices = kind === "sink" ? root.sinks : root.sources;
-        const channels = [{ value_percent: Math.max(0, Math.min(100, Math.round(percent))) + "%" }];
+        const channels = [{ value_percent: root.clampPercent(percent) + "%" }];
         let found = null;
         for (let i = 0; i < devices.length; i++) {
             if (devices[i].name === name) {

@@ -7,6 +7,11 @@ Item {
     id: slider
 
     property real value: 0
+    // Upper end of the track. Audio sliders raise this above 100% (PipeWire
+    // amplification), so the handle keeps a proportional position instead of
+    // pinning at the right edge. Whenever maxValue is above 100, a unity tick
+    // marks where the normal level sits.
+    property real maxValue: 100
     property bool muted: false
     property bool interactive: true
 
@@ -57,7 +62,8 @@ Item {
     readonly property int dotSize: 4
     readonly property int dotInset: 6
 
-    readonly property real clampedValue: Math.max(0, Math.min(100, slider.shownValue))
+    readonly property real effectiveMax: slider.maxValue > 0 ? slider.maxValue : 100
+    readonly property real clampedValue: Math.max(0, Math.min(slider.effectiveMax, slider.shownValue))
 
     // The pointer owns the handle while it is held, so the spring stays off
     // for that one gesture (wheel steps keep it).
@@ -67,7 +73,7 @@ Item {
     // handle width of inset on each side.
     readonly property real travel: Math.max(0, slider.width - slider.handleWidth)
     readonly property real handleCenter: slider.handleWidth / 2
-        + slider.travel * slider.clampedValue / 100
+        + slider.travel * slider.clampedValue / slider.effectiveMax
     readonly property real handleX: slider.handleCenter - slider.handleWidth / 2
 
     readonly property real activeWidth: Math.max(0, slider.handleX - slider.gap)
@@ -119,6 +125,25 @@ Item {
         bottomRightRadius: Math.min(slider.trackHeight / 2, width / 2)
     }
 
+    // Unity mark for an extended slider: without it the handle position alone
+    // no longer says where the normal 100% level sits. It sits under the handle,
+    // so at exactly 100% the handle covers it.
+    Rectangle {
+        id: unityMark
+
+        readonly property real center: slider.handleWidth / 2
+            + slider.travel * 100 / slider.effectiveMax
+
+        visible: slider.effectiveMax > 100
+        x: center - width / 2
+        y: (slider.height - height) / 2
+        width: 2
+        height: slider.trackHeight + 8
+        radius: width / 2
+        color: Colors.onSurfaceVariant
+        opacity: 0.55
+    }
+
     // The vertical handle sits in the gap between the two track halves.
     Rectangle {
         id: handle
@@ -162,8 +187,8 @@ Item {
             const travel = slider.travel;
             if (travel <= 0)
                 return 0;
-            return Math.max(0, Math.min(100,
-                (mouseX - slider.handleWidth / 2) / travel * 100));
+            return Math.max(0, Math.min(slider.effectiveMax,
+                (mouseX - slider.handleWidth / 2) / travel * slider.effectiveMax));
         }
 
         onPressed: mouse => {
@@ -187,7 +212,8 @@ Item {
             if (delta === 0)
                 return;
             const step = slider.wheelStep;
-            const next = Math.max(0, Math.min(100, slider.value + (delta > 0 ? step : -step)));
+            const next = Math.max(0, Math.min(slider.effectiveMax,
+                slider.value + (delta > 0 ? step : -step)));
             wheel.accepted = true;
             slider.value = next;
             slider.wheelMoved(next);

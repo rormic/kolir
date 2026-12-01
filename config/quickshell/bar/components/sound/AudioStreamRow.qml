@@ -18,6 +18,9 @@ Rectangle {
     property int level: 0
     property bool muted: false
     property bool corked: false
+    // Ceiling of the row slider; the mixer passes AudioService.maxVolume so an
+    // application can be boosted past unity gain like the output device.
+    property real maxValue: 100
 
     signal muteClicked(string key)
     signal volumeMoved(string key, real value)
@@ -150,6 +153,7 @@ Rectangle {
         VolumeSlider {
             Layout.fillWidth: true
             springValue: true
+            maxValue: root.maxValue
             value: root.dragging ? root.dragValue : root.level
             muted: root.muted
             onMoved: value => {

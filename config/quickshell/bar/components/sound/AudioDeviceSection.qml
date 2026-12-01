@@ -26,6 +26,9 @@ ColumnLayout {
     // stays a pure list owner.
     property bool activeMuted: false
     property int activeVolume: 0
+    // Ceiling of the expanded slider. The sound sheet raises it to
+    // AudioService.maxVolume so a device can be boosted past unity gain.
+    property real maxVolume: 100
 
     // Optional block rendered under the expanded device (the output card's
     // codec chips). The caller owns both the component and its visibility.
@@ -452,6 +455,7 @@ ColumnLayout {
                                 height: row.sliderHeight
                                 springValue: true
                                 interactive: row.active
+                                maxValue: root.maxVolume
                                 value: row.active && !root.requestPending
                                     ? (root.dragging ? root.dragValue : root.activeVolume)
                                     : root.rowVolume(row.device)
