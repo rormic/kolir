@@ -55,7 +55,11 @@ QtObject {
     // Now-playing island: rounded cover art, text viewport and the thin
     // progress line on the pill's bottom edge.
     readonly property QtObject media: QtObject {
-        readonly property int cover: 18
+        // The compact cover is a 16:9 tile, not a square: browser players hand
+        // out widescreen artwork (YouTube, Twitch), and a square crop threw the
+        // sides of the frame away.
+        readonly property int coverWidth: 32
+        readonly property int coverHeight: 18
         readonly property int coverRadius: 5
         readonly property int coverSpacing: 6
         // Thin progress line flush with the pill's bottom edge.

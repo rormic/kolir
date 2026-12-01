@@ -562,11 +562,11 @@ Item {
                 anchors.rightMargin: 8
                 spacing: Dimensions.media.coverSpacing
 
-                // 18x18 cover thumbnail
+                // 16:9 cover thumbnail
                 Item {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Dimensions.media.cover
-                    height: Dimensions.media.cover
+                    width: Dimensions.media.coverWidth
+                    height: Dimensions.media.coverHeight
 
                     ClippingRectangle {
                         anchors.fill: parent
@@ -584,7 +584,7 @@ Item {
 
                         AppIcon {
                             anchors.fill: parent
-                            iconSize: Dimensions.media.cover
+                            iconSize: Dimensions.media.coverHeight
                             appClass: root.player ? root.player.desktopEntry : ""
                             fallbackIcon: ""
                             visible: !root.artReady && ready
@@ -604,7 +604,7 @@ Item {
                 // Single-line track text
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Dimensions.media.cover - Dimensions.media.coverSpacing - compactTransport.width
+                    width: parent.width - Dimensions.media.coverWidth - Dimensions.media.coverSpacing - compactTransport.width
                     text: root.trackText
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
