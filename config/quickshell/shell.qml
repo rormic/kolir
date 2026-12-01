@@ -20,6 +20,7 @@ ShellRoot {
     Notification {}
     VolumeOsd {}
     BrightnessOsd {}
+    LayoutOsd {}
     RecordingSetup {}
     ScreenshotOverlay {}
     Shortcuts {}

@@ -20,6 +20,12 @@ PanelWindow {
     property string text: ""
     property color textColor: Colors.onSurface
 
+    // OSDs that do not draw the icon/progress/value row (the keyboard layout
+    // OSD's travelling capsule) declare their body here. When the slot has
+    // children the built-in row is dropped and the body fills the pill; the
+    // wrapper then owns its own padding and implicitWidth.
+    default property alias content: customBody.data
+
     // True while the panel is revealed; drives the fade and keeps the surface
     // alive until the hide animation finishes.
     property bool shown: false
@@ -125,6 +131,7 @@ PanelWindow {
                     rightMargin: 12
                 }
                 spacing: 8
+                visible: customBody.children.length === 0
 
                 // Mode icon
                 Text {
@@ -173,6 +180,14 @@ PanelWindow {
                         }
                     }
                 }
+            }
+
+            // Home of the custom OSD bodies (see the `content` alias). It sits
+            // above the default row so a wrapper's content is never covered.
+            Item {
+                id: customBody
+                anchors.fill: parent
+                visible: children.length > 0
             }
         }
     }

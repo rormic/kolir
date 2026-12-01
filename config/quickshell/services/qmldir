@@ -11,6 +11,7 @@ singleton EventSoundService 1.0 EventSoundService.qml
 singleton FontService 1.0 FontService.qml
 singleton FrameService 1.0 FrameService.qml
 singleton HyprsunsetService 1.0 HyprsunsetService.qml
+singleton LayoutService 1.0 LayoutService.qml
 singleton NotificationService 1.0 NotificationService.qml
 singleton PowerService 1.0 PowerService.qml
 singleton ShellPaths 1.0 ShellPaths.qml
