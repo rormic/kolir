@@ -11,7 +11,7 @@ Hyprland configured in Lua, a hand-built Quickshell shell, and a palette that fo
 
 kolir is a complete Wayland session, not just a set of dotfiles: the bar, launcher, notifications, settings, sheets, file picker and capture tools are one Quickshell codebase with a single visual language. Matugen turns the current wallpaper into a neutral Material 3 palette and repaints Hyprland, Foot, GTK, the shell, Obsidian and Anki with it.
 
-Install from a checkout with `kolir setup`. There is no AUR package yet, and the CLI never installs packages or writes outside your home directory.
+Install from the AUR (`kolir-git`) or from a checkout; both run `kolir setup` once to create the per-user glue, and the CLI never installs packages or writes outside your home directory.
 
 ## What's inside
 
@@ -31,20 +31,28 @@ Install from a checkout with `kolir setup`. There is no AUR package yet, and the
 <sub>Appearance — scheme swatches, contrast, Auto light/dark, screen frame and wallpaper rotation.</sub>
 </div>
 
-## Quick start
+## Install
 
 ```sh
+# AUR package (pulls the desktop stack as dependencies)
+yay -S kolir-git        # or any other AUR helper
+kolir setup --dry-run   # show every change first
+kolir setup             # symlinks, stubs, portal glue, user units
+kolir doctor            # required tools, links, generated files
+
+# or from a checkout
 git clone https://github.com/ZaViBiS/kolir.git
 cd kolir
-
-./bin/kolir setup --dry-run   # show every change first
-./bin/kolir setup             # symlinks, stubs, portal glue, user units
-./bin/kolir doctor            # required tools, links, generated files
+./bin/kolir setup --dry-run
+./bin/kolir setup
+./bin/kolir doctor
 ```
 
-Then log in to Hyprland (or `hyprctl reload` in a running session) and start the shell with `./bin/kolir reload`. Pick a wallpaper with `SUPER+CTRL+T` so Matugen has something to sample.
+Both modes write the same per-user glue. The package installs `/usr/bin/kolir` and a read-only configuration tree under `/usr/share/kolir`; a checkout runs the CLI from `tools/kolir.py` through `./bin/kolir`. Settings are not tied to either one, so a checkout can be replaced by the package (and back) without losing `~/.config`.
 
-`setup` always asks before changing anything, backs up every file it replaces to `<path>.bak.YYYYmmdd-HHMMSS`, and is safe to re-run — a configured machine reports "no changes". Until the phase-2 package installs `/usr/bin/kolir`, call the CLI as `./bin/kolir` or `tools/kolir.py`.
+Then log in to Hyprland (or `hyprctl reload` in a running session) and start the shell with `kolir reload` (`./bin/kolir reload` from a checkout). Pick a wallpaper with `SUPER+CTRL+T` so Matugen has something to sample.
+
+`setup` always asks before changing anything, backs up every file it replaces to `<path>.bak.YYYYmmdd-HHMMSS`, and is safe to re-run — a configured machine reports "no changes".
 
 ## Commands
 
@@ -84,7 +92,7 @@ It creates the Hyprland, Matugen, MPV and Foot glue, `~/Pictures/wallpaper`, the
 <details>
 <summary><b>Requirements</b></summary>
 
-- Arch Linux with a Wayland session (Hyprland), Python 3.11+ and `zsh`.
+- Arch Linux with a Wayland session (Hyprland), Python 3.11+ and `zsh`. The AUR package pulls the required tools as dependencies; the list below matters for a checkout or a manual setup.
 - Desktop stack: Hyprland, Quickshell, Matugen, awww, Foot, Hyprlock, Hypridle, Hyprsunset, brightnessctl, ddcutil, wl-clipboard, grim, slurp, libnotify, and `wf-recorder` or `wl-screenrec`.
 - Optional: `ffmpeg`, `mpvpaper` (AUR, video wallpapers), `cliphist`, `libcanberra`/`pw-play`/`paplay`, NetworkManager, BlueZ, `upower`, `python-dbus` + `python-gobject`, `hyprpicker`, `zenity`, `nautilus`, `playerctl`, the `mocu-xcursor` theme, KDE Connect.
 - Fonts and icons: `ttf-google-sans` (AUR), `ttf-material-symbols-variable`, `ttf-googlesanscode-nerd` or `ttf-google-sans-code-nf` (AUR), `papirus-icon-theme`. Google Sans Flex has no package; install it by hand or pick another family in Settings → Fonts.
@@ -112,19 +120,24 @@ This appends a `[templates.obsidian]` block that writes `<vault>/.obsidian/snipp
 <summary><b>Update and uninstall</b></summary>
 
 ```sh
+# AUR package
+pacman -Syu
+kolir reload
+
+# checkout
 cd /path/to/kolir
 git pull
 kolir reload
 ```
 
-Re-run `kolir setup` only after a root move or to pick up new per-user glue. With `setup --auto-reload`, a user path unit watches `.version` and the current git ref and reloads for you.
+Re-run `kolir setup` only after a root move or to pick up new per-user glue. With `setup --auto-reload`, a user path unit watches `.version` (and the current git ref in a checkout) and reloads for you.
 
 ```sh
 kolir uninstall-user --dry-run
 kolir uninstall-user
 ```
 
-Only symlinks, loaders and units that still point into the current root are removed. `user.lua`, the Matugen config and templates, generated colors, GTK stubs, `~/.zshrc` and `.bak.*` backups stay.
+Only symlinks, loaders and units that still point into the current root are removed. `user.lua`, the Matugen config and templates, generated colors, GTK stubs, `~/.zshrc` and `.bak.*` backups stay. Removing the package (`pacman -R kolir-git`) never touches that glue; run `kolir uninstall-user` before or after it.
 
 </details>
 

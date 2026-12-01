@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kolir command-line interface (phase 1).
+"""kolir command-line interface.
 
 This script owns the per-user glue and the daily commands:
 
@@ -12,9 +12,10 @@ This script owns the per-user glue and the daily commands:
     version         print the checkout/package version
     uninstall-user  remove only the glue created by `setup`
 
-Nothing here installs packages or writes to /usr. The AUR package is phase 2;
-a package will install this file as /usr/bin/kolir and ship the repository
-under /usr/share/kolir.
+Nothing here installs packages or writes to /usr. The AUR package `kolir-git`
+installs this file as /usr/bin/kolir and ships the configuration tree read-only
+under /usr/share/kolir; a checkout runs it from tools/kolir.py through
+bin/kolir. Both modes create the same per-user glue under ~/.config.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from pathlib import Path
 PROGRAM = "kolir"
 
 ROOT_MARKER = Path("config/hypr/hyprland.lua")
+PACKAGE_ROOT = Path("/usr/share/kolir")
 MATUGEN_CONFIG_REL = Path("config/matugen/config.toml")
 MATUGEN_TEMPLATES_REL = Path("config/matugen/templates")
 FOOT_LOADER_MARKER = "# Managed by kolir setup"
@@ -227,7 +229,7 @@ def resolve_root() -> Path:
     if (candidate / ROOT_MARKER).is_file():
         return candidate
 
-    package = Path("/usr/share/kolir")
+    package = PACKAGE_ROOT
     if (package / ROOT_MARKER).is_file():
         return package.resolve()
 
@@ -819,9 +821,9 @@ def render_reload_units(root: Path) -> tuple[str, str]:
     watched_lines = "\n".join(f"PathChanged={path}" for path in watched)
 
     service = (
-        f"{UNIT_MARKER}; rerun 'kolir setup --auto-reload' after moving the checkout\n"
+        f"{UNIT_MARKER}; rerun 'kolir setup --auto-reload' after moving the installation\n"
         "[Unit]\n"
-        "Description=Reload the kolir session after a checkout update\n"
+        "Description=Reload the kolir session after an update\n"
         "\n"
         "[Service]\n"
         "Type=oneshot\n"
@@ -833,9 +835,9 @@ def render_reload_units(root: Path) -> tuple[str, str]:
     )
 
     path_unit = (
-        f"{UNIT_MARKER}; rerun 'kolir setup --auto-reload' after moving the checkout\n"
+        f"{UNIT_MARKER}; rerun 'kolir setup --auto-reload' after moving the installation\n"
         "[Unit]\n"
-        "Description=Watch the kolir checkout and .version for updates\n"
+        "Description=Watch the kolir installation for updates\n"
         "\n"
         "[Path]\n"
         f"{watched_lines}\n"
@@ -1298,7 +1300,12 @@ def print_setup_summary(
     print("  - kolir doctor            check commands, links, and generated files")
     print("  - kolir reload            reload Hyprland and restart the shell")
     print("  - kolir shell             start Quickshell without restarting Hyprland")
-    print("  - git pull && kolir reload   update a checkout (AUR package: phase 2)")
+    if (deploy.root / ".git").is_dir():
+        print("  - git pull && kolir reload   update a checkout")
+    elif deploy.root == PACKAGE_ROOT.resolve():
+        print("  - pacman -Syu && kolir reload   update the package")
+    else:
+        print("  - update the installation, then run 'kolir reload'")
     if obsidian_output and not obsidian_snippet_enabled(obsidian_output):
         name = Path(obsidian_output).stem
         print(
@@ -1311,7 +1318,7 @@ def print_setup_summary(
         )
     if not args.auto_reload:
         print(
-            "  - rerun 'kolir setup --auto-reload' to reload the shell after git pull"
+            "  - rerun 'kolir setup --auto-reload' to reload the shell after an update"
         )
 
 
@@ -1627,7 +1634,7 @@ def check_tailscaled(report: Report) -> None:
         )
 
 
-def check_commands(report: Report) -> None:
+def check_commands(report: Report, root: Path) -> None:
     step("Commands")
     for candidates, purpose, package in REQUIRED_COMMANDS:
         group = (candidates,) if isinstance(candidates, str) else candidates
@@ -1650,6 +1657,10 @@ def check_commands(report: Report) -> None:
         if candidates == ("wl-screenrec",) and not shutil.which("wf-recorder"):
             # wl-screenrec alone fills the required recording slot above, so it
             # is already reported there and is not missing.
+            continue
+        if candidates == ("git",) and not (root / ".git").is_dir():
+            # A package install ships a fixed .version and no git metadata, so
+            # version reporting never needs git there.
             continue
         found = command_available(candidates)
         label = "/".join(candidates)
@@ -2327,7 +2338,7 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     print(f"root: {root}")
     print(f"version: {version_string(root)}")
 
-    check_commands(report)
+    check_commands(report, root)
     check_fonts(report)
     check_deployment(report, root)
     check_portal(report, root)
@@ -2902,7 +2913,7 @@ def cmd_uninstall_user(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROGRAM,
-        description="Set up and control the kolir desktop (phase 1: no packaging).",
+        description="Set up and control the kolir desktop.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
