@@ -282,6 +282,14 @@ Rectangle {
                         onAutoconnectToggled: enabled => VpnService.setAutoconnect(modelData, enabled)
                         onNeverDefaultToggled: enabled => VpnService.setNeverDefault(modelData, enabled)
                         onWifiSecondaryToggled: enabled => VpnService.setWifiSecondary(root.wifiProfile, modelData, enabled)
+                        dnsOpen: VpnService.dnsEditingUuid !== ""
+                            && VpnService.dnsEditingUuid === (modelData.uuid || modelData.name)
+                        dnsBusy: VpnService.dnsBusy
+                        dnsError: VpnService.dnsError
+                        onDnsEditRequested: VpnService.startDnsEdit(modelData)
+                        onDnsSaveRequested: servers => VpnService.setDns(modelData, servers)
+                        onDnsAutomaticRequested: VpnService.setDns(modelData, "")
+                        onDnsCancelRequested: VpnService.cancelDnsEdit()
                     }
                 }
             }

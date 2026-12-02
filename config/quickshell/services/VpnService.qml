@@ -57,6 +57,14 @@ QtObject {
     property bool busy: false
     property string lastError: ""
 
+    // Inline DNS editor: the uuid of the profile whose form is open, its one
+    // error line and the save in flight. It lives here (not in the row) so a
+    // profile refresh cannot drop the form or its typed text.
+    property string dnsEditingUuid: ""
+    property string dnsError: ""
+    property bool dnsBusy: false
+    property string dnsTarget: ""
+
     property bool importing: false
     property string importError: ""
     property string lastImported: ""
@@ -80,6 +88,10 @@ QtObject {
     property int metaIndex: 0
     property var metaNever: ({})
     property var metaSecondaries: ({})
+    property var metaDns: ({})
+    // Published list signature, so a periodic refresh that found the same
+    // profiles does not reset the repeater (and with it an open row editor).
+    property string profileSignature: ""
 
     // ── Process plumbing ───────────────────────────────────────────────────
     // stdout/stderr text of the processes that are running, keyed by stream.
@@ -140,6 +152,7 @@ QtObject {
         root.metaIndex = 0;
         root.metaNever = ({});
         root.metaSecondaries = ({});
+        root.metaDns = ({});
 
         // Only the read streams belong to this refresh; an action that is
         // still running keeps its own buffer so its stderr can still explain a
@@ -209,29 +222,35 @@ QtObject {
         }
 
         root.metaProc.command = [
-            "nmcli", "-t", "-f", "ipv4.never-default,connection.secondaries",
+            "nmcli", "-t", "-f",
+            "ipv4.never-default,connection.secondaries,ipv4.dns,ipv6.dns",
             "connection", "show", String(root.metaQueue[root.metaIndex]),
         ];
         root.metaProc.running = true;
     }
 
     function readMeta(entry, text) {
-        // Two key:value lines in the requested order. Split them by prefix
-        // instead of by position so a future nmcli reordering cannot feed the
+        // Key:value lines in the requested order. Split them by prefix instead
+        // of by position so a future nmcli reordering cannot feed the
         // never-default value into the secondaries parser.
         const lines = String(text || "").split("\n");
         let neverLine = "";
         let secondaryLine = "";
+        let dnsText = "";
         for (let i = 0; i < lines.length; i++) {
             if (lines[i].indexOf("ipv4.never-default:") === 0 && neverLine === "")
                 neverLine = lines[i];
             else if (lines[i].indexOf("connection.secondaries:") === 0
                 && secondaryLine === "")
                 secondaryLine = lines[i];
+            else if ((lines[i].indexOf("ipv4.dns:") === 0
+                || lines[i].indexOf("ipv6.dns:") === 0) && lines[i] !== "")
+                dnsText += lines[i] + "\n";
         }
 
         root.metaNever[entry] = Profiles.parseNeverDefault(neverLine);
         root.metaSecondaries[entry] = Profiles.parseSecondaries(secondaryLine);
+        root.metaDns[entry] = Profiles.parseDnsSetting(dnsText);
     }
 
     function finishProfiles() {
@@ -247,6 +266,7 @@ QtObject {
                 active: raw.active === true,
                 autoconnect: raw.autoconnect === true,
                 neverDefault: root.metaNever[uuid] === true,
+                dns: root.metaDns[uuid] || "",
             });
         }
 
@@ -269,7 +289,28 @@ QtObject {
             }
         }
 
-        root.profiles = list;
+        // A periodic refresh usually finds the same list; publishing it only
+        // when something actually moved keeps the repeater (and any open row
+        // editor) alive instead of rebuilding every row every poll.
+        const signature = JSON.stringify(list);
+        if (signature !== root.profileSignature) {
+            root.profileSignature = signature;
+            root.profiles = list;
+        }
+
+        // A profile that disappeared must not leave its DNS form open.
+        if (root.dnsEditingUuid !== "") {
+            let found = false;
+            for (let i = 0; i < list.length; i++) {
+                if (list[i].uuid === root.dnsEditingUuid)
+                    found = true;
+            }
+            if (!found) {
+                root.dnsEditingUuid = "";
+                root.dnsError = "";
+            }
+        }
+
         root.activeProfile = active;
         root.connected = active !== null;
         root.activeName = active ? active.name : "";
@@ -320,7 +361,7 @@ QtObject {
             if (idx < 0)
                 continue;
             const key = line.slice(0, idx);
-            const val = line.slice(idx + 1);
+            const val = Profiles.unescapeTerse(line.slice(idx + 1));
             if (key.indexOf("IP4.ADDRESS") === 0 && !out.ip4)
                 out.ip4 = val;
             else if (key === "IP4.GATEWAY" && val && val !== "--")
@@ -493,6 +534,52 @@ QtObject {
             (enabled ? "+" : "-") + "connection.secondaries",
             target.uuid || target.name,
         ], "Could not change the Wi-Fi secondaries");
+    }
+
+    // ── DNS ────────────────────────────────────────────────────────────────
+    // The per-profile manual list, edited from the row's inline options. The
+    // open form lives here, keyed by uuid, so a poll cannot close it.
+    function startDnsEdit(profile) {
+        const target = root.findProfile(profile);
+        if (!target)
+            return;
+
+        root.dnsEditingUuid = target.uuid || target.name;
+        root.dnsError = "";
+    }
+
+    function cancelDnsEdit() {
+        root.dnsEditingUuid = "";
+        root.dnsError = "";
+    }
+
+    // Empty text clears the manual lists and both ignore-auto-dns flags, so the
+    // tunnel goes back to the DNS its server hands out. An active tunnel keeps
+    // its running resolvers until it is brought up again, which the form's hint
+    // says out loud.
+    function setDns(profile, text) {
+        const target = root.findProfile(profile);
+        if (!target || root.dnsBusy)
+            return;
+
+        const invalid = Profiles.invalidDnsEntry(text);
+        if (invalid !== "") {
+            root.dnsError = invalid + " is not an IP address.";
+            return;
+        }
+
+        const lists = Profiles.dnsFamilyLists(text);
+        root.dnsError = "";
+        root.dnsBusy = true;
+        root.dnsTarget = target.uuid || target.name;
+        root.dnsProc.command = [
+            "nmcli", "connection", "modify", root.dnsTarget,
+            "ipv4.dns", lists.ipv4,
+            "ipv4.ignore-auto-dns", lists.ipv4 === "" ? "no" : "yes",
+            "ipv6.dns", lists.ipv6,
+            "ipv6.ignore-auto-dns", lists.ipv6 === "" ? "no" : "yes",
+        ];
+        root.dnsProc.running = true;
     }
 
     // ── Import ─────────────────────────────────────────────────────────────
@@ -817,6 +904,31 @@ QtObject {
         }
     }
 
+    // DNS save: the profile is rewritten, the open form closes on success and
+    // the next refresh republishes the row with the saved list.
+    property Process dnsProc: Process {
+        stdout: SplitParser {
+            onRead: line => root.appendStream("dns", line)
+        }
+        stderr: SplitParser {
+            onRead: line => root.appendStream("dns", line)
+        }
+        onExited: (exitCode, exitStatus) => {
+            const text = root.takeStream("dns");
+            root.dnsBusy = false;
+            root.dnsTarget = "";
+
+            if (exitCode !== 0) {
+                root.dnsError = root.firstLine(text) || "Could not change DNS";
+                return;
+            }
+
+            root.dnsEditingUuid = "";
+            root.dnsError = "";
+            root.refresh();
+        }
+    }
+
     // ── Processes: import ──────────────────────────────────────────────────
     property Process importSeedProc: Process {
         stderr: SplitParser {
@@ -930,6 +1042,9 @@ QtObject {
                 profiles: root.profiles,
                 ip4: root.ip4,
                 dns: root.dns,
+                dnsEditing: root.dnsEditingUuid,
+                dnsError: root.dnsError,
+                dnsBusy: root.dnsBusy,
                 wg: root.wg,
                 wifiProfile: root.wifiProfile,
                 wifiSecondaries: root.wifiSecondaries,

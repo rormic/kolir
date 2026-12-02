@@ -5,9 +5,9 @@ import "../../bar/components"
 
 // One VPN profile row inside VpnCard: type glyph, name, connection state and
 // the row's own connect switch. The name/state column doubles as the handle
-// for the inline options (auto-connect, split tunnel, connect-on-Wi-Fi), so
-// the switch and the options' own toggles stay clickable. VpnService owns the
-// profile data and every action; the row only reports taps.
+// for the inline options (auto-connect, split tunnel, connect-on-Wi-Fi, DNS),
+// so the switch and the options' own controls stay clickable. VpnService owns
+// the profile data and every action; the row only reports taps.
 Rectangle {
     id: root
 
@@ -18,11 +18,18 @@ Rectangle {
     property bool wifiSecondary: false
     // Inline options block, owned by the row itself.
     property bool expanded: false
+    // DNS editor of this profile: the service owns the open state (so a poll
+    // cannot close it) and the row only renders it.
+    property bool dnsOpen: false
+    property bool dnsBusy: false
+    property string dnsError: ""
 
     readonly property bool active: !!root.profile && !!root.profile.active
     readonly property string activeDevice: root.profile && root.profile.device
         ? root.profile.device : ""
     readonly property bool hasWifiOption: root.wifiConnected && root.wifiProfile !== ""
+    readonly property string dnsLabel: !root.profile || !root.profile.dns
+        ? "Automatic" : root.profile.dns
 
     readonly property string stateLabel: {
         if (!root.profile)
@@ -47,6 +54,10 @@ Rectangle {
     signal autoconnectToggled(bool enabled)
     signal neverDefaultToggled(bool enabled)
     signal wifiSecondaryToggled(bool enabled)
+    signal dnsEditRequested()
+    signal dnsSaveRequested(string servers)
+    signal dnsAutomaticRequested()
+    signal dnsCancelRequested()
 
     function typeGlyph(type) {
         if (type === "wireguard")
@@ -241,6 +252,49 @@ Rectangle {
                         onClicked: root.wifiSecondaryToggled(!wifiToggle.checked)
                     }
                 }
+            }
+
+            // Manual DNS of this profile, editable in place. The list is the
+            // profile's own value, not the tunnel's running resolvers, so it
+            // stays readable while the tunnel is down.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Text {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: "DNS"
+                    color: Colors.onSurfaceVariant
+                    font.family: Typography.barFont
+                    font.pixelSize: Typography.size.labelSmall
+                }
+                CopyableValue {
+                    Layout.fillWidth: true
+                    value: root.dnsLabel
+                    // "Automatic" is a state, not an address, so it is not
+                    // copied; the manual list is.
+                    copyText: root.profile ? (root.profile.dns || "") : ""
+                    copyable: !!root.profile && !!root.profile.dns
+                }
+                IconButton {
+                    Layout.alignment: Qt.AlignVCenter
+                    icon: Icons.edit
+                    iconSize: Dimensions.icon.small
+                    implicitWidth: 22
+                    implicitHeight: 22
+                    onClicked: root.dnsEditRequested()
+                }
+            }
+
+            DnsForm {
+                open: root.dnsOpen && root.expanded
+                value: root.profile ? (root.profile.dns || "") : ""
+                busy: root.dnsBusy
+                error: root.dnsError
+                hint: root.active ? "Reconnect the tunnel to apply." : ""
+                onSaveRequested: servers => root.dnsSaveRequested(servers)
+                onAutomaticRequested: root.dnsAutomaticRequested()
+                onCancelRequested: root.dnsCancelRequested()
             }
         }
     }

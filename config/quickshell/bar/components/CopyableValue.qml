@@ -7,19 +7,28 @@ import "../../theme"
 // affordance: it fades in on hover and turns into a check for a moment after
 // the click. `wl-copy` is used instead of Quickshell's clipboard binding so the
 // copy still lands when the bar surface does not own the keyboard focus.
+//
+// `copyText` separates what is shown from what is copied: a row that renders a
+// label around a value ("Automatic · 192.168.178.1") still puts only the value
+// on the clipboard, and `copyable` lets such a label be readable without a copy
+// action when there is nothing to copy.
 Text {
     id: root
 
     // Raw value; an empty value renders the placeholder dash and is not
     // copyable, so a missing detail never puts "—" on the clipboard.
     property string value: ""
+    // Clipboard text when the visible value is a label around the real detail.
+    // Empty falls back to `value`.
+    property string copyText: ""
     property bool wrap: false
 
-    readonly property bool copyable: root.value !== ""
+    readonly property string clipboardText: root.copyText !== "" ? root.copyText : root.value
+    property bool copyable: root.value !== ""
     property bool hovered: false
     property bool copied: false
 
-    text: root.copyable ? root.value : "—"
+    text: root.value !== "" ? root.value : "—"
     color: Colors.onSurface
     font.family: Typography.barFont
     font.pixelSize: Typography.size.labelSmall
@@ -46,7 +55,7 @@ Text {
         cursorShape: root.copyable ? Qt.PointingHandCursor : Qt.ArrowCursor
         onContainsMouseChanged: root.hovered = containsMouse
         onClicked: {
-            copyProc.command = ["wl-copy", root.value];
+            copyProc.command = ["wl-copy", root.clipboardText];
             copyProc.running = true;
             root.copied = true;
             feedbackTimer.restart();

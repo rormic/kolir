@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Io
 import "../../services"
+import "../../services/vpn/Profiles.js" as Profiles
 
 // nmcli-backed state and processes for the Internet page. The page instantiates
 // exactly one controller and binds its UI to these properties; ownership stays
@@ -30,6 +31,13 @@ Item {
     property string ethernetDns: ""
     property string ethernetIp6: ""
     property bool ethernetDetailsExpanded: false
+    // Manual DNS the ethernet profile carries. Empty means the connection
+    // follows the resolvers the network hands out; `ethernetDns` above is the
+    // live list either way.
+    property string ethernetDnsProfile: ""
+    property bool ethernetDnsEditing: false
+    property string ethernetDnsError: ""
+    property string ethernetError: ""
     // Connected Wi-Fi details. The address block comes from
     // `nmcli device show <wifiDev>`, while SSID/BSSID/signal/channel/rate come
     // from the scanned entry marked IN-USE.
@@ -44,6 +52,9 @@ Item {
     property string wifiGateway4: ""
     property string wifiDns: ""
     property string wifiIp6: ""
+    property string wifiDnsProfile: ""
+    property bool wifiDnsEditing: false
+    property string wifiDnsError: ""
     property bool wifiDetailsExpanded: false
     // Connected network shared as a QR code. The secret is read from
     // NetworkManager and the matrix from scripts/wifi-qr.py only while the
@@ -57,6 +68,10 @@ Item {
     property bool scanning: false
     property bool busy: false
     property string lastError: ""
+    // One DNS save at a time. `dnsKind` is "wifi" or "ethernet" while it runs,
+    // so only the card that started it shows the spinner.
+    property bool dnsBusy: false
+    property string dnsKind: ""
 
     // Set when the user flips the radio on: the cached list is read as soon as
     // the radio reports enabled, then a real scan is requested while
@@ -107,6 +122,124 @@ Item {
         return channel || ghz;
     }
 
+    // ── DNS ────────────────────────────────────────────────────────────────
+    // `nmcli -t -f ipv4.dns,ipv6.dns connection show <id>` is the profile's
+    // manual lists; the live resolvers above come from `device show` and also
+    // include what DHCP handed out. Both are read so the row can tell the two
+    // apart.
+    function refreshDnsProfiles() {
+        if (root.ethernetConnection !== "" && !ethDnsProc.running) {
+            ethDnsProc.buffer = "";
+            ethDnsProc.command = [
+                "nmcli", "-t", "-f", "ipv4.dns,ipv6.dns", "connection", "show",
+                root.ethernetConnection
+            ];
+            ethDnsProc.running = true;
+        }
+        if (root.activeWifi !== "" && !wifiDnsProc.running) {
+            wifiDnsProc.buffer = "";
+            wifiDnsProc.command = [
+                "nmcli", "-t", "-f", "ipv4.dns,ipv6.dns", "connection", "show",
+                root.activeWifi
+            ];
+            wifiDnsProc.running = true;
+        }
+    }
+
+    function dnsConnection(kind) {
+        return kind === "wifi" ? root.activeWifi : root.ethernetConnection;
+    }
+
+    function dnsDevice(kind) {
+        return kind === "wifi" ? root.wifiDevice : root.ethernetDevice;
+    }
+
+    function setDnsError(kind, message) {
+        if (kind === "wifi")
+            root.wifiDnsError = message;
+        else
+            root.ethernetDnsError = message;
+    }
+
+    function firstLine(text) {
+        const lines = String(text || "").split("\n");
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (line !== "")
+                return line;
+        }
+        return "";
+    }
+
+    // Both forms are never open together: one editable DNS row at a time keeps
+    // the single busy flag unambiguous.
+    function startDnsEdit(kind) {
+        root.wifiDnsEditing = kind === "wifi";
+        root.ethernetDnsEditing = kind === "ethernet";
+        root.wifiDnsError = "";
+        root.ethernetDnsError = "";
+    }
+
+    function cancelDnsEdit(kind) {
+        if (kind === "wifi")
+            root.wifiDnsEditing = false;
+        else
+            root.ethernetDnsEditing = false;
+        root.setDnsError(kind, "");
+    }
+
+    // Empty text means "automatic": the manual lists and both ignore-auto-dns
+    // flags are cleared, so the network's DNS comes back. A manual list is
+    // written per address family, because nmcli keeps one list per family.
+    function applyDns(kind, text) {
+        if (root.dnsBusy)
+            return;
+
+        const connection = root.dnsConnection(kind);
+        if (connection === "") {
+            root.setDnsError(kind, "No connection to change.");
+            return;
+        }
+
+        const invalid = Profiles.invalidDnsEntry(text);
+        if (invalid !== "") {
+            root.setDnsError(kind, invalid + " is not an IP address.");
+            return;
+        }
+
+        const lists = Profiles.dnsFamilyLists(text);
+        root.setDnsError(kind, "");
+        if (kind === "ethernet")
+            root.ethernetError = "";
+        root.dnsKind = kind;
+        root.dnsBusy = true;
+        dnsProc.buffer = "";
+        dnsProc.command = [
+            "nmcli", "connection", "modify", connection,
+            "ipv4.dns", lists.ipv4,
+            "ipv4.ignore-auto-dns", lists.ipv4 === "" ? "no" : "yes",
+            "ipv6.dns", lists.ipv6,
+            "ipv6.ignore-auto-dns", lists.ipv6 === "" ? "no" : "yes"
+        ];
+        dnsProc.running = true;
+    }
+
+    // The profile is written; an active link gets a reapply instead of a
+    // reconnect, which is what makes the new resolvers live without dropping
+    // the connection.
+    function finishDns(kind) {
+        root.dnsBusy = false;
+        root.dnsKind = "";
+        if (kind === "wifi") {
+            root.wifiDnsEditing = false;
+            root.wifiDnsError = "";
+        } else {
+            root.ethernetDnsEditing = false;
+            root.ethernetDnsError = "";
+        }
+        root.refreshAll(false);
+    }
+
     function clearWifiDetails() {
         root.wifiSsid = "";
         root.wifiBssid = "";
@@ -119,6 +252,9 @@ Item {
         root.wifiGateway4 = "";
         root.wifiDns = "";
         root.wifiIp6 = "";
+        root.wifiDnsProfile = "";
+        root.wifiDnsEditing = false;
+        root.wifiDnsError = "";
         root.wifiDetailsExpanded = false;
         root.closeWifiShare();
     }
@@ -287,7 +423,7 @@ Item {
             const idx = line.indexOf(":");
             if (idx < 0) continue;
             const key = line.slice(0, idx);
-            const val = line.slice(idx + 1);
+            const val = Profiles.unescapeTerse(line.slice(idx + 1));
             if (key === "GENERAL.HWADDR") out.mac = val;
             else if (key === "ETHERNET.SPEED") out.speed = val;
             else if (key === "WIRED-PROPERTIES.CARRIER") out.carrier = val;
@@ -355,6 +491,7 @@ Item {
             if (!wifiDetailProc.running)
                 wifiDetailProc.running = true;
         }
+        root.refreshDnsProfiles();
     }
 
     // Drops the pending post-enable rescan (radio off, page hidden, or the
@@ -490,6 +627,10 @@ Item {
             root.cancelEnableScan();
             root.resetRequested();
             root.closeWifiShare();
+            root.wifiDnsEditing = false;
+            root.ethernetDnsEditing = false;
+            root.wifiDnsError = "";
+            root.ethernetDnsError = "";
         }
     }
 
@@ -608,6 +749,10 @@ Item {
                 root.ethernetGateway4 = "";
                 root.ethernetDns = "";
                 root.ethernetIp6 = "";
+                root.ethernetDnsProfile = "";
+                root.ethernetDnsEditing = false;
+                root.ethernetDnsError = "";
+                root.ethernetError = "";
                 root.ethernetDetailsExpanded = false;
             }
 
@@ -621,6 +766,10 @@ Item {
             } else {
                 root.clearWifiDetails();
             }
+
+            // The profile names are only known now, so the DNS read cannot ride
+            // on refreshAll's first pass.
+            root.refreshDnsProfiles();
         }
     }
 
@@ -832,6 +981,77 @@ Item {
             root.wifiDns = detail.dns.join(", ");
             root.wifiIp6 = detail.ip6.join(", ");
             wifiDetailProc.buffer = "";
+        }
+    }
+
+    // Manual DNS list of the active Wi-Fi profile. `-t` escapes `:` and `\`,
+    // so an IPv6 server reaches Profiles.parseDnsSetting intact.
+    Process {
+        id: wifiDnsProc
+        property string buffer: ""
+        stdout: SplitParser { onRead: line => wifiDnsProc.buffer += line + "\n" }
+        onExited: code => {
+            if (code === 0)
+                root.wifiDnsProfile = Profiles.parseDnsSetting(wifiDnsProc.buffer);
+            wifiDnsProc.buffer = "";
+        }
+    }
+
+    Process {
+        id: ethDnsProc
+        property string buffer: ""
+        stdout: SplitParser { onRead: line => ethDnsProc.buffer += line + "\n" }
+        onExited: code => {
+            if (code === 0)
+                root.ethernetDnsProfile = Profiles.parseDnsSetting(ethDnsProc.buffer);
+            ethDnsProc.buffer = "";
+        }
+    }
+
+    // Writes both families' lists, then reapplies the active device so the
+    // resolvers change without a reconnect.
+    Process {
+        id: dnsProc
+        property string buffer: ""
+        stdout: SplitParser { onRead: line => dnsProc.buffer += line + "\n" }
+        stderr: SplitParser { onRead: line => dnsProc.buffer += line + "\n" }
+        onExited: code => {
+            const kind = root.dnsKind;
+            const device = root.dnsDevice(kind);
+            if (code !== 0) {
+                root.dnsBusy = false;
+                root.dnsKind = "";
+                root.setDnsError(kind, root.firstLine(dnsProc.buffer) || "Could not change DNS");
+                dnsProc.buffer = "";
+                return;
+            }
+            dnsProc.buffer = "";
+            if (device === "") {
+                root.finishDns(kind);
+                return;
+            }
+            reapplyProc.buffer = "";
+            reapplyProc.command = ["nmcli", "device", "reapply", device];
+            reapplyProc.running = true;
+        }
+    }
+
+    Process {
+        id: reapplyProc
+        property string buffer: ""
+        stdout: SplitParser { onRead: line => reapplyProc.buffer += line + "\n" }
+        stderr: SplitParser { onRead: line => reapplyProc.buffer += line + "\n" }
+        onExited: code => {
+            const kind = root.dnsKind;
+            const message = code === 0 ? "" : root.firstLine(reapplyProc.buffer);
+            reapplyProc.buffer = "";
+            root.finishDns(kind);
+            if (message === "")
+                return;
+            if (kind === "wifi")
+                root.lastError = "Saved. " + message;
+            else
+                root.ethernetError = "Saved. " + message;
         }
     }
 

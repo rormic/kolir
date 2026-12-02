@@ -30,6 +30,12 @@ Rectangle {
     property int signal: 0
     property string error: ""
     property bool expanded: false
+    // Manual DNS of the saved profile (empty means automatic) and its inline
+    // editor; the page's controller writes it and owns the error text.
+    property string dnsProfile: ""
+    property bool dnsEditing: false
+    property bool dnsBusy: false
+    property string dnsError: ""
     // Share block: the connected network as a QR code. The page's controller
     // owns the nmcli read and the encoder, so the card only renders.
     property bool shareOpen: false
@@ -39,12 +45,21 @@ Rectangle {
 
     readonly property string securityLabel: root.security && root.security !== "--"
         ? root.security : "Open"
+    // The profile's own list when it has one, otherwise the fact that the
+    // resolvers come from the network (with the live list after the dot).
+    readonly property string dnsLabel: root.dnsProfile !== ""
+        ? root.dnsProfile
+        : "Automatic" + (root.dns !== "" ? " · " + root.dns : "")
 
     signal toggleExpanded()
     signal enabledToggled(bool enabled)
     signal shareToggled(bool open)
     signal sharePasswordSubmitted(string password)
     signal shareRetryRequested()
+    signal dnsEditRequested()
+    signal dnsSaveRequested(string servers)
+    signal dnsAutomaticRequested()
+    signal dnsCancelRequested()
 
     Layout.fillWidth: true
     implicitHeight: wifiCol.implicitHeight + 24
@@ -202,9 +217,6 @@ Rectangle {
             Text { visible: root.gateway4 !== ""; text: "Gateway"; color: Colors.onSurfaceVariant; font.family: Typography.barFont; font.pixelSize: Typography.size.labelSmall }
             CopyableValue { visible: root.gateway4 !== ""; value: root.gateway4 }
 
-            Text { visible: root.dns !== ""; text: "DNS"; color: Colors.onSurfaceVariant; font.family: Typography.barFont; font.pixelSize: Typography.size.labelSmall }
-            CopyableValue { visible: root.dns !== ""; value: root.dns; wrap: true }
-
             Text { visible: root.mac !== ""; text: "MAC"; color: Colors.onSurfaceVariant; font.family: Typography.barFont; font.pixelSize: Typography.size.labelSmall }
             CopyableValue { visible: root.mac !== ""; value: root.mac }
 
@@ -222,6 +234,48 @@ Rectangle {
 
             Text { visible: root.ip6 !== ""; text: "IPv6"; color: Colors.onSurfaceVariant; font.family: Typography.barFont; font.pixelSize: Typography.size.labelSmall }
             CopyableValue { visible: root.ip6 !== ""; value: root.ip6; wrap: true }
+        }
+
+        // DNS of the saved profile, editable in place: the row names the manual
+        // list (or "Automatic" with the live resolvers) and the pencil opens
+        // the inline form right below it.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            visible: root.connected && root.expanded
+
+            Text {
+                Layout.alignment: Qt.AlignVCenter
+                text: "DNS"
+                color: Colors.onSurfaceVariant
+                font.family: Typography.barFont
+                font.pixelSize: Typography.size.labelSmall
+            }
+            CopyableValue {
+                Layout.fillWidth: true
+                value: root.dnsLabel
+                // The label wraps the addresses; only the addresses are worth
+                // a clipboard entry.
+                copyText: root.dnsProfile !== "" ? root.dnsProfile : root.dns
+                copyable: root.dnsProfile !== "" || root.dns !== ""
+                wrap: true
+            }
+            IconButton {
+                Layout.alignment: Qt.AlignVCenter
+                icon: Icons.edit
+                iconSize: Dimensions.icon.medium
+                onClicked: root.dnsEditRequested()
+            }
+        }
+
+        DnsForm {
+            open: root.dnsEditing && root.connected && root.expanded
+            value: root.dnsProfile
+            busy: root.dnsBusy
+            error: root.dnsError
+            onSaveRequested: servers => root.dnsSaveRequested(servers)
+            onAutomaticRequested: root.dnsAutomaticRequested()
+            onCancelRequested: root.dnsCancelRequested()
         }
 
         Text {

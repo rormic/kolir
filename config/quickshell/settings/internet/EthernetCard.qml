@@ -20,8 +20,23 @@ Rectangle {
     property string dns: ""
     property string ip6: ""
     property bool expanded: false
+    // Manual DNS of the saved profile (empty means automatic) and its inline
+    // editor; the page's controller writes it and owns the error text.
+    property string dnsProfile: ""
+    property bool dnsEditing: false
+    property bool dnsBusy: false
+    property string dnsError: ""
+    property string error: ""
+
+    readonly property string dnsLabel: root.dnsProfile !== ""
+        ? root.dnsProfile
+        : "Automatic" + (root.dns !== "" ? " · " + root.dns : "")
 
     signal toggleExpanded()
+    signal dnsEditRequested()
+    signal dnsSaveRequested(string servers)
+    signal dnsAutomaticRequested()
+    signal dnsCancelRequested()
 
     Layout.fillWidth: true
     implicitHeight: ethCol.implicitHeight + 20
@@ -124,9 +139,6 @@ Rectangle {
             Text { visible: root.gateway4 !== ""; text: "Gateway"; color: Colors.onSurfaceVariant; font.family: Typography.barFont; font.pixelSize: Typography.size.labelSmall }
             CopyableValue { visible: root.gateway4 !== ""; value: root.gateway4 }
 
-            Text { visible: root.dns !== ""; text: "DNS"; color: Colors.onSurfaceVariant; font.family: Typography.barFont; font.pixelSize: Typography.size.labelSmall }
-            CopyableValue { visible: root.dns !== ""; value: root.dns; wrap: true }
-
             Text { visible: root.mac !== ""; text: "MAC"; color: Colors.onSurfaceVariant; font.family: Typography.barFont; font.pixelSize: Typography.size.labelSmall }
             CopyableValue { visible: root.mac !== ""; value: root.mac }
 
@@ -135,6 +147,58 @@ Rectangle {
 
             Text { visible: root.ip6 !== ""; text: "IPv6"; color: Colors.onSurfaceVariant; font.family: Typography.barFont; font.pixelSize: Typography.size.labelSmall }
             CopyableValue { visible: root.ip6 !== ""; value: root.ip6; wrap: true }
+        }
+
+        // DNS of the saved profile, editable in place: the row names the manual
+        // list (or "Automatic" with the live resolvers) and the pencil opens
+        // the inline form right below it.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            visible: root.connectionState === "Connected" && root.expanded
+
+            Text {
+                Layout.alignment: Qt.AlignVCenter
+                text: "DNS"
+                color: Colors.onSurfaceVariant
+                font.family: Typography.barFont
+                font.pixelSize: Typography.size.labelSmall
+            }
+            CopyableValue {
+                Layout.fillWidth: true
+                value: root.dnsLabel
+                // The label wraps the addresses; only the addresses are worth
+                // a clipboard entry.
+                copyText: root.dnsProfile !== "" ? root.dnsProfile : root.dns
+                copyable: root.dnsProfile !== "" || root.dns !== ""
+                wrap: true
+            }
+            IconButton {
+                Layout.alignment: Qt.AlignVCenter
+                icon: Icons.edit
+                iconSize: Dimensions.icon.medium
+                onClicked: root.dnsEditRequested()
+            }
+        }
+
+        DnsForm {
+            open: root.dnsEditing && root.connectionState === "Connected" && root.expanded
+            value: root.dnsProfile
+            busy: root.dnsBusy
+            error: root.dnsError
+            onSaveRequested: servers => root.dnsSaveRequested(servers)
+            onAutomaticRequested: root.dnsAutomaticRequested()
+            onCancelRequested: root.dnsCancelRequested()
+        }
+
+        Text {
+            visible: root.error !== ""
+            Layout.fillWidth: true
+            text: root.error
+            color: Colors.error
+            font.family: Typography.barFont
+            font.pixelSize: Typography.size.labelSmall
+            wrapMode: Text.Wrap
         }
     }
 }

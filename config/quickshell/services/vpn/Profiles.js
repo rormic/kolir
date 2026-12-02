@@ -137,6 +137,113 @@ function parseSecondaries(text) {
     return out;
 }
 
+// Terse mode escapes `:` and `\` with a backslash, which matters for the
+// colon-separated lists this file reads (IPv6 addresses, secondaries).
+function unescapeTerse(text) {
+    return String(text || "").replace(/\\([:\\])/g, "$1");
+}
+
+// Manual DNS servers of a saved connection:
+// `nmcli -t -f ipv4.dns,ipv6.dns connection show <id>` prints one line per
+// family whose value is that family's list (empty when the profile takes the
+// network's resolvers). Terse mode escapes `:` and `\`, so an IPv6 server
+// survives the round trip.
+function parseDnsSetting(text) {
+    const lines = String(text || "").split("\n").filter(line => line.length > 0);
+    const out = [];
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        // Strip only an nmcli property prefix: a bare value can contain colons
+        // (an IPv6 list does), so it must reach the splitter whole.
+        const value = /^(ipv[46]\.dns|IP[46]\.DNS(\[\d+\])?):/.test(line)
+            ? line.slice(line.indexOf(":") + 1)
+            : line;
+        const unescaped = unescapeTerse(value);
+        const parts = unescaped.split(/[\s,|;]+/);
+        for (let j = 0; j < parts.length; j++) {
+            const entry = parts[j].trim();
+            if (entry)
+                out.push(entry);
+        }
+    }
+
+    return out.join(", ");
+}
+
+// DNS input as typed in the inline form: commas, spaces and semicolons all
+// separate entries.
+function dnsEntries(text) {
+    return String(text || "").split(/[\s,;]+/).filter(entry => entry !== "");
+}
+
+function isIPv4Address(text) {
+    const match = String(text || "").match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!match)
+        return false;
+
+    for (let i = 1; i <= 4; i++) {
+        if (parseInt(match[i], 10) > 255)
+            return false;
+    }
+    return true;
+}
+
+function isIPv6Address(text) {
+    const value = String(text || "");
+    if (value.indexOf(":") < 0 || !/^[0-9a-fA-F:.]+$/.test(value))
+        return false;
+    // At most one `::` (two adjacent colons), and never more than eight groups.
+    if (value.indexOf("::") !== value.lastIndexOf("::"))
+        return false;
+
+    const groups = value.split(":").filter(group => group !== "");
+    if (groups.length > 8)
+        return false;
+
+    for (let i = 0; i < groups.length; i++) {
+        const group = groups[i];
+        if (group.indexOf(".") >= 0) {
+            if (!isIPv4Address(group))
+                return false;
+        } else if (group.length > 4) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function isDnsAddress(text) {
+    return isIPv4Address(text) || isIPv6Address(text);
+}
+
+// First entry that is not an IP address, or "" when every entry is valid.
+function invalidDnsEntry(text) {
+    const list = dnsEntries(text);
+    for (let i = 0; i < list.length; i++) {
+        if (!isDnsAddress(list[i]))
+            return list[i];
+    }
+    return "";
+}
+
+// nmcli keeps one DNS list per address family, so the form's mixed list is
+// split before it is written to `ipv4.dns`/`ipv6.dns`.
+function dnsFamilyLists(text) {
+    const list = dnsEntries(text);
+    const ipv4 = [];
+    const ipv6 = [];
+
+    for (let i = 0; i < list.length; i++) {
+        if (isIPv4Address(list[i]))
+            ipv4.push(list[i]);
+        else
+            ipv6.push(list[i]);
+    }
+
+    return { ipv4: ipv4.join(" "), ipv6: ipv6.join(" ") };
+}
+
 // `wg show <iface> dump` is tab-separated: the first line is the interface,
 // every following line is a peer. An unused endpoint or key prints `(none)`,
 // which is returned as an empty string.

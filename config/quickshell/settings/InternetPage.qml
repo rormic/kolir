@@ -80,7 +80,16 @@ Item {
                 dns: net.ethernetDns
                 ip6: net.ethernetIp6
                 expanded: net.ethernetDetailsExpanded
+                dnsProfile: net.ethernetDnsProfile
+                dnsEditing: net.ethernetDnsEditing
+                dnsBusy: net.dnsBusy && net.dnsKind === "ethernet"
+                dnsError: net.ethernetDnsError
+                error: net.ethernetError
                 onToggleExpanded: net.ethernetDetailsExpanded = !net.ethernetDetailsExpanded
+                onDnsEditRequested: net.startDnsEdit("ethernet")
+                onDnsSaveRequested: servers => net.applyDns("ethernet", servers)
+                onDnsAutomaticRequested: net.applyDns("ethernet", "")
+                onDnsCancelRequested: net.cancelDnsEdit("ethernet")
             }
 
             // Wi-Fi adapter card
@@ -103,11 +112,19 @@ Item {
                 signal: net.wifiSignal
                 error: net.lastError
                 expanded: net.wifiDetailsExpanded
+                dnsProfile: net.wifiDnsProfile
+                dnsEditing: net.wifiDnsEditing
+                dnsBusy: net.dnsBusy && net.dnsKind === "wifi"
+                dnsError: net.wifiDnsError
                 shareOpen: net.wifiShareOpen
                 shareState: net.wifiShareState
                 shareCode: net.wifiShare
                 shareError: net.wifiShareError
                 onToggleExpanded: net.wifiDetailsExpanded = !net.wifiDetailsExpanded
+                onDnsEditRequested: net.startDnsEdit("wifi")
+                onDnsSaveRequested: servers => net.applyDns("wifi", servers)
+                onDnsAutomaticRequested: net.applyDns("wifi", "")
+                onDnsCancelRequested: net.cancelDnsEdit("wifi")
                 onEnabledToggled: enabled => net.setWifiEnabled(enabled)
                 onShareToggled: open => net.setWifiShareOpen(open)
                 onSharePasswordSubmitted: password => net.submitWifiSharePassword(password)
