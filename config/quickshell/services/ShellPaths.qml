@@ -17,6 +17,12 @@ QtObject {
     // must not rebuild it from HOME.
     readonly property string shellDir: Quickshell.shellPath(".")
 
+    // Packaged/checkout version string for the settings footer. The shell
+    // directory is <root>/config/quickshell in both layouts, so the root is
+    // two levels up. Read failures are suppressed by the consumer, so a
+    // checkout without `kolir setup` simply hides the footer.
+    readonly property string version: Quickshell.shellPath("../../.version")
+
     // SMBIOS chassis type, used by BatteryService to tell a laptop (where a
     // missing battery is a problem) from a desktop (where it is normal).
     readonly property string chassisType: "/sys/class/dmi/id/chassis_type"

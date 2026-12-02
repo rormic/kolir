@@ -28,7 +28,9 @@ EmbeddedSheet {
     // Height of the visible panel, morphed between pages while they slide.
     panelHeight: mainHeight
 
-    readonly property int mainHeight: 530
+    // Mirrors MainPage.implicitHeight (the five entries, the Keep awake card
+    // and the version footer).
+    readonly property int mainHeight: 560
     readonly property int bluetoothHeight: 498
     // Tall enough for the Internet page's resting content (Ethernet + Wi-Fi +
     // actions + network list + the collapsed VPN card), so it does not open
@@ -343,6 +345,7 @@ EmbeddedSheet {
             width: parent.width
             height: root.heightForPage("main")
             topInset: root.contentTopInset
+            active: root.opened
             revealTick: root.revealTick
             visible: root.pageVisible("main")
             opacity: root.pageOpacity("main")
