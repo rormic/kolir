@@ -277,6 +277,9 @@ Item {
                     StateLayer {
                         shown: row.hovered
                         strength: 0.14
+                        // The parent is the bare row Item, which has no radius
+                        // to inherit; match the card underneath.
+                        radius: Dimensions.radius.medium
                     }
 
                     Rectangle {
