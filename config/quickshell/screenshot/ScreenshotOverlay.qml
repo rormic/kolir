@@ -10,12 +10,13 @@ import "../theme"
 
 // Frozen-frame screenshot overlay. SUPER+X captures the focused monitor to a
 // PNG, this surface shows that still image full-screen and also owns the
-// selection: dragging cuts a clear hole in the dimmed veil, the loupe follows
-// the cursor with an 8x view of the frozen pixels, and the finished rectangle
-// goes back to the shell script through a one-line result file
-// (`ShellPaths.screenshotSelection`), which crops and copies it. Selecting over
-// a frozen frame means the content behind the choice cannot move, which is the
-// whole point of the feature.
+// selection: dragging cuts a clear hole in the dimmed veil, a plain click grabs
+// the window under the pointer (its rect comes from the `hyprctl clients`
+// snapshot), the loupe follows the cursor with an 8x view of the frozen pixels,
+// and the finished rectangle goes back to the shell script through a one-line
+// result file (`ShellPaths.screenshotSelection`), which crops and copies it.
+// Selecting over a frozen frame means the content behind the choice cannot
+// move, which is the whole point of the feature.
 //
 // The surface lives on the Overlay layer, takes the pointer (the whole surface
 // is its input region) and grabs the keyboard exclusively so Escape reaches it
@@ -45,6 +46,10 @@ Scope {
     property bool dragging: false
     property real anchorX: 0
     property real anchorY: 0
+    // Press point of the current click, used to tell a window click from a
+    // region drag.
+    property real pressX: 0
+    property real pressY: 0
     // Set once the result has been written; the surface closes right after.
     property bool answering: false
 
@@ -52,10 +57,46 @@ Scope {
     // the frozen PNG so the loupe doubles as a color picker.
     property string pixelColor: ""
 
-    readonly property real holeX: root.dragging ? Math.min(root.anchorX, root.pointerX) : 0
-    readonly property real holeY: root.dragging ? Math.min(root.anchorY, root.pointerY) : 0
-    readonly property real holeWidth: root.dragging ? Math.abs(root.pointerX - root.anchorX) : 0
-    readonly property real holeHeight: root.dragging ? Math.abs(root.pointerY - root.anchorY) : 0
+    // Windows snapshot (`hyprctl clients`) for click-to-capture. The focused
+    // monitor's index, offset and visible workspaces are resolved from the
+    // `hyprctl monitors` probe, so a click can map a window rect into this
+    // surface's own coordinates.
+    property var windows: []
+    property int monitorIndex: 0
+    property real monitorX: 0
+    property real monitorY: 0
+    property int activeWorkspaceId: 0
+    property string specialWorkspaceName: ""
+    property int borderSize: 2
+
+    // Rect of the window under the pointer, in surface coordinates. An empty
+    // width/height means the pointer is over the desktop or the bar.
+    property rect hoverRect: Qt.rect(0, 0, 0, 0)
+
+    // A press/release that moves less than this is a click, not a drag. The
+    // same distance decides when the hover highlight gives way to the region.
+    readonly property int clickSlop: 4
+    readonly property real dragDistance: root.dragging
+        ? Math.max(Math.abs(root.pointerX - root.anchorX), Math.abs(root.pointerY - root.anchorY))
+        : 0
+    readonly property bool regionActive: root.dragging && root.dragDistance >= root.clickSlop
+    // Only a region drag punches the veil. A hovered window stays dimmed and
+    // only gains the outline: un-dimming it made a tiled window swallow the
+    // whole veil, which read as "the overlay is not there".
+    readonly property rect dragRect: Qt.rect(
+        Math.min(root.anchorX, root.pointerX), Math.min(root.anchorY, root.pointerY),
+        Math.abs(root.pointerX - root.anchorX), Math.abs(root.pointerY - root.anchorY))
+    readonly property bool hasHole: root.regionActive
+        && root.dragRect.width >= 1 && root.dragRect.height >= 1
+    readonly property real holeX: root.hasHole ? root.dragRect.x : 0
+    readonly property real holeY: root.hasHole ? root.dragRect.y : 0
+    readonly property real holeWidth: root.hasHole ? root.dragRect.width : 0
+    readonly property real holeHeight: root.hasHole ? root.dragRect.height : 0
+    // The outlined target: the dragged region, or the window a click would
+    // capture.
+    readonly property rect highlightRect: root.regionActive ? root.dragRect : root.hoverRect
+    readonly property bool hasHighlight: root.highlightRect.width >= 1
+        && root.highlightRect.height >= 1
 
     // The M3 scrim at 45 %: a theme role, so the dim follows the palette, and
     // dark rather than white, which is what makes the hole stand out in the
@@ -85,11 +126,16 @@ Scope {
         root.answering = false;
         root.pointerSeen = false;
         root.pixelColor = "";
+        root.windows = [];
+        root.hoverRect = Qt.rect(0, 0, 0, 0);
         // Resolve the monitor before mapping the surface: a layer surface that
         // is moved to another output afterwards is unmapped and remapped, which
         // flickers the frozen frame. The 250 ms fallback keeps a hanging
-        // `hyprctl` from swallowing the overlay.
+        // `hyprctl` from swallowing the overlay. The window list and the border
+        // size load alongside it so a click can answer immediately.
         monitorProc.running = true;
+        clientsProc.running = true;
+        borderProc.running = true;
         showFallback.restart();
     }
 
@@ -102,6 +148,8 @@ Scope {
         root.answering = false;
         root.pointerSeen = false;
         root.pixelColor = "";
+        root.windows = [];
+        root.hoverRect = Qt.rect(0, 0, 0, 0);
         win.visible = false;
     }
 
@@ -131,10 +179,108 @@ Scope {
 
         root.monitorName = String(monitor.name || "");
         root.monitorScale = Number(monitor.scale) || 1;
+        root.monitorIndex = Math.max(0, monitors.indexOf(monitor));
+        root.monitorX = Number(monitor.x) || 0;
+        root.monitorY = Number(monitor.y) || 0;
+        root.activeWorkspaceId = monitor.activeWorkspace
+            ? Number(monitor.activeWorkspace.id) || 0 : 0;
+        root.specialWorkspaceName = monitor.specialWorkspace
+            ? String(monitor.specialWorkspace.name || "") : "";
 
         const screen = Quickshell.screens.find(s => s.name === root.monitorName);
         if (screen && win.screen !== screen)
             win.screen = screen;
+        root.updateHover();
+    }
+
+    function parseClients(text) {
+        try {
+            const list = JSON.parse(text);
+            root.windows = Array.isArray(list) ? list : [];
+        } catch (error) {
+            root.windows = [];
+        }
+        root.updateHover();
+    }
+
+    // Window geometry in this surface's coordinates. `at`/`size` are the
+    // client's content rect in logical layout coordinates, so the monitor
+    // offset is subtracted and `general:border_size` is added on every side to
+    // include the window frame. The rect is clamped to the frozen frame, which
+    // is also what keeps a window hanging off the screen croppable.
+    function windowRect(client) {
+        const at = client.at || [];
+        const size = client.size || [];
+        if (at.length < 2 || size.length < 2)
+            return null;
+
+        const border = root.borderSize;
+        const left = Number(at[0]) - root.monitorX - border;
+        const top = Number(at[1]) - root.monitorY - border;
+        const right = Number(at[0]) - root.monitorX + Number(size[0]) + border;
+        const bottom = Number(at[1]) - root.monitorY + Number(size[1]) + border;
+        if (!isFinite(left) || !isFinite(top) || !isFinite(right) || !isFinite(bottom))
+            return null;
+
+        const x = Math.max(0, left);
+        const y = Math.max(0, top);
+        const w = Math.min(win.width, right) - x;
+        const h = Math.min(win.height, bottom) - y;
+        if (w < 1 || h < 1)
+            return null;
+        return Qt.rect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    // Topmost window under a surface point, or null over the desktop and the
+    // bar. Only windows of this monitor and of a visible workspace qualify
+    // (the active one, a pinned one, or the open scratchpad). Hyprland stacks a
+    // fullscreen window above everything, floating windows above tiled ones,
+    // and ties follow focus order (`focusHistoryID`, lower = raised later) —
+    // the only z-order the clients snapshot exposes.
+    function windowAt(px, py) {
+        let best = null;
+        let bestRank = 0;
+        let bestFocus = 0;
+
+        for (let i = 0; i < root.windows.length; i++) {
+            const client = root.windows[i];
+            if (!client || client.mapped === false || client.hidden === true)
+                continue;
+            if (Number(client.monitor) !== root.monitorIndex)
+                continue;
+
+            const workspace = client.workspace || {};
+            const visible = client.pinned === true
+                || Number(workspace.id) === root.activeWorkspaceId
+                || (root.specialWorkspaceName !== ""
+                    && String(workspace.name || "") === root.specialWorkspaceName);
+            if (!visible)
+                continue;
+
+            const rect = root.windowRect(client);
+            if (!rect)
+                continue;
+            if (px < rect.x || py < rect.y || px >= rect.x + rect.width || py >= rect.y + rect.height)
+                continue;
+
+            const rank = Number(client.fullscreen) > 0 ? 0 : (client.floating ? 1 : 2);
+            const focus = Number(client.focusHistoryID);
+            const focusOrder = isFinite(focus) ? focus : Number.MAX_SAFE_INTEGER;
+            if (!best || rank < bestRank || (rank === bestRank && focusOrder < bestFocus)) {
+                best = client;
+                bestRank = rank;
+                bestFocus = focusOrder;
+            }
+        }
+
+        return best ? root.windowRect(best) : null;
+    }
+
+    function updateHover() {
+        if (root.dragging)
+            return;
+        const rect = root.windowAt(root.pointerX, root.pointerY);
+        root.hoverRect = rect ? rect : Qt.rect(0, 0, 0, 0);
     }
 
     function trackPointer(x, y) {
@@ -142,13 +288,25 @@ Scope {
         root.pointerY = y;
         root.pointerSeen = true;
         root.samplePixel();
+        root.updateHover();
     }
 
     function commit() {
+        // A click captures the window under the press point; the desktop, the
+        // gaps and the bar still cancel, exactly like slurp did.
+        if (!root.regionActive) {
+            const rect = root.windowAt(root.pressX, root.pressY);
+            if (rect) {
+                root.answer(rect.x + "," + rect.y + " " + rect.width + "x" + rect.height);
+                return;
+            }
+            root.cancel();
+            return;
+        }
+
         const width = Math.round(root.holeWidth);
         const height = Math.round(root.holeHeight);
         if (width < 2 || height < 2) {
-            // A click without a drag is a cancel, exactly like slurp.
             root.cancel();
             return;
         }
@@ -256,6 +414,7 @@ Scope {
                 root.dragging = false;
                 root.pointerSeen = false;
                 root.pixelColor = "";
+                root.hoverRect = Qt.rect(0, 0, 0, 0);
             }
         }
 
@@ -311,22 +470,22 @@ Scope {
         // content, and the dark ring keeps the edge readable where the primary
         // happens to match the pixels under it.
         Rectangle {
-            x: Math.round(root.holeX) - 1
-            y: Math.round(root.holeY) - 1
-            width: Math.round(root.holeWidth) + 2
-            height: Math.round(root.holeHeight) + 2
-            visible: root.dragging && root.holeWidth >= 1 && root.holeHeight >= 1
+            x: Math.round(root.highlightRect.x) - 1
+            y: Math.round(root.highlightRect.y) - 1
+            width: Math.round(root.highlightRect.width) + 2
+            height: Math.round(root.highlightRect.height) + 2
+            visible: root.hasHighlight
             color: "transparent"
             border.width: 1
             border.color: Colors.withAlpha(Colors.scrim, 0.55)
         }
 
         Rectangle {
-            x: Math.round(root.holeX)
-            y: Math.round(root.holeY)
-            width: Math.round(root.holeWidth)
-            height: Math.round(root.holeHeight)
-            visible: root.dragging && root.holeWidth >= 1 && root.holeHeight >= 1
+            x: Math.round(root.highlightRect.x)
+            y: Math.round(root.highlightRect.y)
+            width: Math.round(root.highlightRect.width)
+            height: Math.round(root.highlightRect.height)
+            visible: root.hasHighlight
             color: "transparent"
             border.width: 2
             border.color: Colors.primary
@@ -544,23 +703,29 @@ Scope {
             }
         }
 
-        // The selection itself: a drag from the press point to the release
-        // point, a right click or Escape cancels, and a click without a drag
-        // cancels like slurp does. The surface owns the pointer, so no polling
-        // is involved and the loupe follows at the device's own rate.
+        // The selection itself: dragging selects a region, a plain click grabs
+        // the window under the pointer, a right click or Escape cancels, and a
+        // click on the desktop still cancels like slurp does. The surface owns
+        // the pointer, so no polling is involved and the loupe follows at the
+        // device's own rate.
         MouseArea {
             id: input
 
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             hoverEnabled: true
+            // One cursor for the whole overlay: it is a selection surface, so
+            // the crosshair stays over windows too and the primary outline is
+            // what marks the click target.
             cursorShape: Qt.CrossCursor
 
             onEntered: root.trackPointer(mouseX, mouseY)
             onPositionChanged: root.trackPointer(mouseX, mouseY)
             onExited: {
-                if (!root.dragging)
+                if (!root.dragging) {
                     root.pointerSeen = false;
+                    root.hoverRect = Qt.rect(0, 0, 0, 0);
+                }
             }
             onPressed: mouse => {
                 root.trackPointer(mouse.x, mouse.y);
@@ -572,6 +737,8 @@ Scope {
                     return;
                 root.anchorX = mouse.x;
                 root.anchorY = mouse.y;
+                root.pressX = mouse.x;
+                root.pressY = mouse.y;
                 root.dragging = true;
             }
             onReleased: mouse => {
@@ -597,6 +764,36 @@ Scope {
             onStreamFinished: {
                 root.applyMonitors(text);
                 root.reveal();
+            }
+        }
+    }
+
+    // Window list for click-to-capture. Loaded with the monitor probe so a
+    // click answers without waiting on another `hyprctl`.
+    Process {
+        id: clientsProc
+
+        command: ["hyprctl", "-j", "clients"]
+        stdout: StdioCollector {
+            onStreamFinished: root.parseClients(text)
+        }
+    }
+
+    // The window frame width: `at`/`size` hold the client rect without it.
+    Process {
+        id: borderProc
+
+        command: ["hyprctl", "-j", "getoption", "general:border_size"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const option = JSON.parse(text);
+                    const size = Number(option.int);
+                    if (isFinite(size) && size >= 0)
+                        root.borderSize = Math.round(size);
+                } catch (error) {
+                    root.borderSize = 2;
+                }
             }
         }
     }
