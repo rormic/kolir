@@ -17,11 +17,16 @@ import "../theme"
 // a frozen frame means the content behind the choice cannot move, which is the
 // whole point of the feature.
 //
-// The surface lives on the Top layer, takes the pointer (the whole surface is
-// its input region) and grabs the keyboard exclusively so Escape reaches it and
-// the screen underneath cannot be clicked mid-selection. Both are released when
-// it closes. slurp is only used by the script's fallback path, where no shell is
-// running to draw an overlay.
+// The surface lives on the Overlay layer, takes the pointer (the whole surface
+// is its input region) and grabs the keyboard exclusively so Escape reaches it
+// and the screen underneath cannot be clicked mid-selection. Both are released
+// when it closes. slurp is only used by the script's fallback path, where no
+// shell is running to draw an overlay.
+//
+// Overlay, not Top: Hyprland hides every Top-layer surface while a covering
+// fullscreen window is up (`isHiddenByFullscreen()`), so a SUPER+X over a
+// fullscreen mpv mapped the surface, took the pointer and drew nothing. Only
+// Overlay layers are always rendered above fullscreen.
 Scope {
     id: root
 
@@ -238,7 +243,7 @@ Scope {
         }
 
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: WlrLayer.Overlay
         // The overlay owns the pointer and the keyboard while it is up: the
         // drag needs the pointer, Escape needs the keys, and the screen
         // underneath must not react to a click that starts a selection.
