@@ -280,6 +280,33 @@ def setup_version(root: Path) -> str:
     return git_describe(root) or "dev"
 
 
+def version_content(root: Path) -> str:
+    return setup_version(root) + "\n"
+
+
+def version_file_text(root: Path) -> str | None:
+    path = root / VERSION_FILE
+    try:
+        return path.read_text(encoding="utf-8") if path.is_file() else None
+    except OSError:
+        return None
+
+
+def refresh_version_file(root: Path) -> bool:
+    """Refresh <root>/.version from git describe; True when it was rewritten.
+
+    A read-only root is a package install: it ships the file, so nothing is
+    written there.
+    """
+    if not os.access(root, os.W_OK):
+        return False
+    content = version_content(root)
+    if version_file_text(root) == content:
+        return False
+    write_text_atomic(root / VERSION_FILE, content)
+    return True
+
+
 def home_dir() -> Path:
     return Path.home()
 
@@ -400,6 +427,22 @@ def portal_config_text() -> str:
 # ---------------------------------------------------------------------------
 
 
+def write_text_atomic(path: Path, content: str) -> None:
+    """Replace a file in one step so a watcher never reads a partial write."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle_fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, path)
+    except BaseException:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
 class Deployer:
     """Applies the user glue, reporting every change and honouring --dry-run."""
 
@@ -443,19 +486,7 @@ class Deployer:
     def _write(self, path: Path, content: str) -> None:
         if self.dry_run:
             return
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle_fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{path.name}.", dir=str(path.parent)
-        )
-        try:
-            with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
-                handle.write(content)
-            os.chmod(tmp_name, 0o644)
-            os.replace(tmp_name, path)
-        except BaseException:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-            raise
+        write_text_atomic(path, content)
 
     def ensure_dir(self, path: Path) -> None:
         if path.is_dir():
@@ -558,12 +589,8 @@ class Deployer:
                     "kolir version will fall back to unknown"
                 )
             return
-        content = setup_version(self.root) + "\n"
-        try:
-            current = path.read_text(encoding="utf-8") if path.is_file() else None
-        except OSError:
-            current = None
-        if current == content:
+        content = version_content(self.root)
+        if version_file_text(self.root) == content:
             return
         self._change(f"wrote {path}", f"write {path}")
         self._write(path, content)
@@ -814,10 +841,14 @@ def reload_cli_command(root: Path) -> str:
 
 
 def render_reload_units(root: Path) -> tuple[str, str]:
-    watched = [root / VERSION_FILE]
+    # In a checkout 'reload' refreshes .version itself, so watching it would
+    # retrigger the unit once more after every update. A package install ships
+    # the file read-only, and that is the only thing that changes on upgrade.
     git_ref = current_git_ref(root)
     if git_ref is not None:
-        watched.append(git_ref)
+        watched = [git_ref]
+    else:
+        watched = [root / VERSION_FILE]
     watched_lines = "\n".join(f"PathChanged={path}" for path in watched)
 
     service = (
@@ -2505,6 +2536,9 @@ def cmd_reload(args: argparse.Namespace) -> int:
         return 1
 
     status = 0
+
+    if refresh_version_file(root):
+        ok(f"updated version: {root / VERSION_FILE}")
 
     if args.colors:
         script = root / "config/hypr/scripts/generate-colors.sh"
