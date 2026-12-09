@@ -15,6 +15,10 @@ Rectangle {
     // is refreshed then, not on every page the user visits.
     property bool pageActive: false
 
+    // The theme filter only shapes an automatic pick, so it reads as disabled
+    // while rotation itself is off instead of pretending to do something.
+    readonly property bool themeFilterActive: WallpaperRotationService.enabled
+
     implicitHeight: content.implicitHeight + 24
     radius: Dimensions.radius.medium
     color: Colors.surfaceContainerHigh
@@ -209,7 +213,9 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: "Match the theme"
-                    color: Colors.onSurface
+                    color: root.themeFilterActive
+                        ? Colors.onSurface
+                        : Colors.withAlpha(Colors.onSurface, 0.38)
                     font.family: Typography.barFont
                     font.pixelSize: Typography.size.labelMedium
                     font.weight: Typography.weight.medium
@@ -222,7 +228,9 @@ Rectangle {
                     text: WallpaperRotationService.libraryText !== ""
                         ? WallpaperRotationService.libraryText
                         : "Dark theme → dark wallpapers"
-                    color: Colors.onSurfaceVariant
+                    color: root.themeFilterActive
+                        ? Colors.onSurfaceVariant
+                        : Colors.withAlpha(Colors.onSurfaceVariant, 0.5)
                     font.family: Typography.barFont
                     font.pixelSize: Typography.size.labelSmall
                     elide: Text.ElideRight
@@ -232,6 +240,7 @@ Rectangle {
             Toggle {
                 Layout.alignment: Qt.AlignVCenter
                 checked: WallpaperRotationService.matchTheme
+                interactive: root.themeFilterActive
                 onToggled: value => WallpaperRotationService.setMatchTheme(value)
             }
         }
