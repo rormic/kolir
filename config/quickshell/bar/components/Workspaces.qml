@@ -521,9 +521,28 @@ Surface {
                         }
                     }
 
+                    // Ink bounds of the numeral, used to center the glyph
+                    // itself instead of the font's line box.
+                    TextMetrics {
+                        id: labelMetrics
+                        font: label.font
+                        text: label.text
+                    }
+
                     Text {
-                        anchors.centerIn: parent
+                        id: label
                         text: root.toRoman(wsItem.wsId)
+                        // Centering the item centers its advance box, which
+                        // leaves the ink off-center: roman numerals carry
+                        // asymmetric side bearings (V, X, VII, IX trail a wider
+                        // right bearing) and the line box reserves descender
+                        // space, so the digit sat ~1.5 px left and ~1 px high
+                        // inside the focus ring.
+                        readonly property rect ink: labelMetrics.tightBoundingRect
+                        // `ink` is measured from the text origin at the
+                        // baseline, so shift it down by the item's ascent.
+                        x: Math.round(parent.width / 2 - ink.x - ink.width / 2)
+                        y: Math.round(parent.height / 2 - label.baselineOffset - ink.y - ink.height / 2)
                         opacity: wsItem.iconShown ? 0 : 1
                         visible: opacity > 0
                         color: wsItem.underThumb
