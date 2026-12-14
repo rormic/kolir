@@ -88,6 +88,14 @@ local select_wallpaper = "sh ~/.config/hypr/scripts/open-wallpaper-picker.sh"
 
 -- See https://wiki.hypr.land/Configuring/Basics/Autostart/
 
+-- Keep Xcursor.theme in step with the session cursor: Qt 6's xcb-cursor
+-- backend on XWayland reads that X resource instead of XCURSOR_THEME, and
+-- without it Qt apps fall back to the default (Adwaita) pointer images.
+hl.on("hyprland.start", function()
+	local home = os.getenv("HOME")
+	hl.exec_cmd("sh " .. home .. "/.config/hypr/scripts/sync-cursor.sh")
+end)
+
 -- Autostart necessary processes (like notifications daemons, status bars, etc.)
 -- Or execute your favorite apps at launch like this:
 --

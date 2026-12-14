@@ -9,6 +9,10 @@
 # Sourced by generate-colors.sh (zsh) and toggle-theme.sh (bash), so keep this
 # file POSIX sh.
 
+# SCRIPT_DIR is set by every caller before sourcing this file; the cursor
+# helpers use it to reach xcursor-resource.py next to the scripts.
+_kolir_theme_script_dir=${SCRIPT_DIR:-}
+
 kolir_theme_state_file() {
 	printf '%s\n' "${HOME}/.cache/current_theme"
 }
@@ -59,19 +63,50 @@ kolir_cursor_theme_exists() {
 	return 1
 }
 
+# The machine's configured base cursor theme (before light/dark pairing).
+# KOLIR_CURSOR_THEME overrides the detected name (tests, and machines whose
+# cursor theme is not set in user.lua).
+kolir_cursor_base_theme() {
+	_kolir_base=${KOLIR_CURSOR_THEME:-${XCURSOR_THEME:-}}
+	if [ -z "$_kolir_base" ] && command -v gsettings >/dev/null 2>&1; then
+		_kolir_base=$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null | tr -d "'")
+	fi
+	printf '%s\n' "$_kolir_base"
+}
+
+# Cursor size shared by gsettings/hyprctl and the Xcursor.size resource.
+kolir_cursor_size() {
+	_kolir_cursor_size=${KOLIR_CURSOR_SIZE:-${XCURSOR_SIZE:-24}}
+	case $_kolir_cursor_size in
+		'' | *[!0-9]*) _kolir_cursor_size=24 ;;
+	esac
+	printf '%s\n' "$_kolir_cursor_size"
+}
+
+# Qt 6's xcb-cursor backend reads the cursor theme from the X resource
+# Xcursor.theme rather than XCURSOR_THEME or gsettings; without it an
+# XWayland Qt app falls back to the default theme (Adwaita). Keep that
+# resource in step with the cursor theme the session is actually using.
+kolir_sync_xcursor_resource() {
+	_kolir_xcursor_theme=$1
+	_kolir_xcursor_size=${2:-$(kolir_cursor_size)}
+	[ -n "$_kolir_xcursor_theme" ] || return 0
+	[ -n "$_kolir_theme_script_dir" ] || return 0
+	[ -r "$_kolir_theme_script_dir/xcursor-resource.py" ] || return 0
+	command -v python3 >/dev/null 2>&1 || return 0
+	python3 "$_kolir_theme_script_dir/xcursor-resource.py" \
+		"$_kolir_xcursor_theme" "$_kolir_xcursor_size" >/dev/null 2>&1 || true
+}
+
 # Print the cursor theme matching light/dark, or nothing when the machine's
-# theme has no such variant. KOLIR_CURSOR_THEME overrides the detected base
-# name (tests, and machines whose cursor theme is not set in user.lua).
+# theme has no such variant.
 kolir_cursor_theme() {
 	case $1 in
 		light | dark) ;;
 		*) return 0 ;;
 	esac
 
-	_kolir_base=${KOLIR_CURSOR_THEME:-${XCURSOR_THEME:-}}
-	if [ -z "$_kolir_base" ] && command -v gsettings >/dev/null 2>&1; then
-		_kolir_base=$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null | tr -d "'")
-	fi
+	_kolir_base=$(kolir_cursor_base_theme)
 	[ -n "$_kolir_base" ] || return 0
 
 	_kolir_dark=$(printf '%s\n' "$_kolir_base" \
@@ -119,10 +154,7 @@ kolir_apply_cursor_theme() {
 		return 0
 	fi
 
-	_kolir_cursor_size=${KOLIR_CURSOR_SIZE:-${XCURSOR_SIZE:-24}}
-	case $_kolir_cursor_size in
-		'' | *[!0-9]*) _kolir_cursor_size=24 ;;
-	esac
+	_kolir_cursor_size=$(kolir_cursor_size)
 
 	if command -v gsettings >/dev/null 2>&1; then
 		gsettings set org.gnome.desktop.interface cursor-theme \
@@ -139,6 +171,8 @@ kolir_apply_cursor_theme() {
 	if command -v hyprctl >/dev/null 2>&1; then
 		hyprctl setcursor "$_kolir_cursor" "$_kolir_cursor_size" >/dev/null 2>&1 || true
 	fi
+
+	kolir_sync_xcursor_resource "$_kolir_cursor" "$_kolir_cursor_size"
 
 	mkdir -p -- "${_kolir_cursor_state%/*}" 2>/dev/null \
 		&& printf '%s\n' "$_kolir_cursor" >"$_kolir_cursor_state"
