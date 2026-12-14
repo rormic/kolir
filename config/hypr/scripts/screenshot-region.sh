@@ -87,7 +87,8 @@ fi
 
 # -l 0 (без стиснення) — найшвидший шлях: на повному 2560x1440 PNG-стиснення
 # коштує ~100 мс, тоді як незжатий файл пишеться у tmpfs за ~40 мс.
-if ! grim -o "$mon" -l 0 "$SHOT" 2>/dev/null; then
+# -c додає курсор у заморожений кадр, а отже й у фінальний знімок.
+if ! grim -o "$mon" -l 0 -c "$SHOT" 2>/dev/null; then
 	notify_error "Screenshot failed" "grim не зміг зробити знімок"
 	exit 1
 fi
@@ -143,7 +144,7 @@ else
 	if [ -n "$live_region" ]; then
 		live_shot=$(mktemp --suffix=.png "$TMP_DIR/kolir-screenshot-live-XXXXXX") || live_shot=""
 		if [ -n "$live_shot" ]; then
-			if grim -g "$live_region" "$live_shot" 2>/dev/null; then
+			if grim -g "$live_region" -c "$live_shot" 2>/dev/null; then
 				wl-copy -t image/png <"$live_shot" 9>&-
 				save_shot "$live_shot"
 			fi
@@ -240,7 +241,7 @@ else
 	gy=$((mon_y + y / scale))
 	live_shot=$(mktemp --suffix=.png "$TMP_DIR/kolir-screenshot-live-XXXXXX") || live_shot=""
 	if [ -n "$live_shot" ]; then
-		if grim -g "$gx,$gy ${w}x${h}" "$live_shot" 2>/dev/null; then
+		if grim -g "$gx,$gy ${w}x${h}" -c "$live_shot" 2>/dev/null; then
 			wl-copy -t image/png <"$live_shot" 9>&-
 			save_shot "$live_shot"
 		fi
