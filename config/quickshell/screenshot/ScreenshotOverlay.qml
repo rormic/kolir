@@ -68,10 +68,16 @@ Scope {
     property int activeWorkspaceId: 0
     property string specialWorkspaceName: ""
     property int borderSize: 2
+    // `decoration:rounding`, the corner radius Hyprland gives a window frame.
+    property int windowRounding: 0
 
     // Rect of the window under the pointer, in surface coordinates. An empty
-    // width/height means the pointer is over the desktop or the bar.
+    // width/height means the pointer is over the desktop or the bar. The radius
+    // is the window's own rounding, 0 when the capture cannot keep it (a
+    // fullscreen window has square corners, and a rect clamped by the screen
+    // edge no longer matches the window's corners).
     property rect hoverRect: Qt.rect(0, 0, 0, 0)
+    property int hoverRadius: 0
 
     // A press/release that moves less than this is a click, not a drag. The
     // same distance decides when the hover highlight gives way to the region.
@@ -93,8 +99,10 @@ Scope {
     readonly property real holeWidth: root.hasHole ? root.dragRect.width : 0
     readonly property real holeHeight: root.hasHole ? root.dragRect.height : 0
     // The outlined target: the dragged region, or the window a click would
-    // capture.
+    // capture. A hovered window keeps its rounding so the outline previews the
+    // shape the saved image will have; a drag region stays square.
     readonly property rect highlightRect: root.regionActive ? root.dragRect : root.hoverRect
+    readonly property int highlightRadius: root.regionActive ? 0 : root.hoverRadius
     readonly property bool hasHighlight: root.highlightRect.width >= 1
         && root.highlightRect.height >= 1
 
@@ -128,14 +136,16 @@ Scope {
         root.pixelColor = "";
         root.windows = [];
         root.hoverRect = Qt.rect(0, 0, 0, 0);
+        root.hoverRadius = 0;
         // Resolve the monitor before mapping the surface: a layer surface that
         // is moved to another output afterwards is unmapped and remapped, which
         // flickers the frozen frame. The 250 ms fallback keeps a hanging
-        // `hyprctl` from swallowing the overlay. The window list and the border
-        // size load alongside it so a click can answer immediately.
+        // `hyprctl` from swallowing the overlay. The window list and the frame
+        // metrics load alongside it so a click can answer immediately.
         monitorProc.running = true;
         clientsProc.running = true;
         borderProc.running = true;
+        roundingProc.running = true;
         showFallback.restart();
     }
 
@@ -150,6 +160,7 @@ Scope {
         root.pixelColor = "";
         root.windows = [];
         root.hoverRect = Qt.rect(0, 0, 0, 0);
+        root.hoverRadius = 0;
         win.visible = false;
     }
 
@@ -208,17 +219,21 @@ Scope {
     // offset is subtracted and `general:border_size` is added on every side to
     // include the window frame. The rect is clamped to the frozen frame, which
     // is also what keeps a window hanging off the screen croppable.
-    function windowRect(client) {
+    //
+    // The radius is the window's corner rounding, and it is only reported when
+    // the whole frame is on screen: a clamped rect no longer has the window's
+    // corners, so cutting them would eat content instead of the desktop.
+    function windowTarget(client) {
         const at = client.at || [];
         const size = client.size || [];
         if (at.length < 2 || size.length < 2)
             return null;
 
         const border = root.borderSize;
-        const left = Number(at[0]) - root.monitorX - border;
-        const top = Number(at[1]) - root.monitorY - border;
-        const right = Number(at[0]) - root.monitorX + Number(size[0]) + border;
-        const bottom = Number(at[1]) - root.monitorY + Number(size[1]) + border;
+        const left = Math.round(Number(at[0]) - root.monitorX - border);
+        const top = Math.round(Number(at[1]) - root.monitorY - border);
+        const right = Math.round(Number(at[0]) - root.monitorX + Number(size[0]) + border);
+        const bottom = Math.round(Number(at[1]) - root.monitorY + Number(size[1]) + border);
         if (!isFinite(left) || !isFinite(top) || !isFinite(right) || !isFinite(bottom))
             return null;
 
@@ -228,7 +243,14 @@ Scope {
         const h = Math.min(win.height, bottom) - y;
         if (w < 1 || h < 1)
             return null;
-        return Qt.rect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+
+        const clipped = x !== left || y !== top || w !== right - left || h !== bottom - top;
+        const square = Number(client.fullscreen) > 0;
+        const radius = clipped || square ? 0 : root.windowRounding;
+        return {
+            rect: Qt.rect(x, y, w, h),
+            radius: Math.max(0, Math.min(radius, Math.floor(Math.min(w, h) / 2)))
+        };
     }
 
     // Topmost window under a surface point, or null over the desktop and the
@@ -257,9 +279,10 @@ Scope {
             if (!visible)
                 continue;
 
-            const rect = root.windowRect(client);
-            if (!rect)
+            const target = root.windowTarget(client);
+            if (!target)
                 continue;
+            const rect = target.rect;
             if (px < rect.x || py < rect.y || px >= rect.x + rect.width || py >= rect.y + rect.height)
                 continue;
 
@@ -267,20 +290,21 @@ Scope {
             const focus = Number(client.focusHistoryID);
             const focusOrder = isFinite(focus) ? focus : Number.MAX_SAFE_INTEGER;
             if (!best || rank < bestRank || (rank === bestRank && focusOrder < bestFocus)) {
-                best = client;
+                best = target;
                 bestRank = rank;
                 bestFocus = focusOrder;
             }
         }
 
-        return best ? root.windowRect(best) : null;
+        return best;
     }
 
     function updateHover() {
         if (root.dragging)
             return;
-        const rect = root.windowAt(root.pointerX, root.pointerY);
-        root.hoverRect = rect ? rect : Qt.rect(0, 0, 0, 0);
+        const target = root.windowAt(root.pointerX, root.pointerY);
+        root.hoverRect = target ? target.rect : Qt.rect(0, 0, 0, 0);
+        root.hoverRadius = target ? target.radius : 0;
     }
 
     function trackPointer(x, y) {
@@ -295,9 +319,13 @@ Scope {
         // A click captures the window under the press point; the desktop, the
         // gaps and the bar still cancel, exactly like slurp did.
         if (!root.regionActive) {
-            const rect = root.windowAt(root.pressX, root.pressY);
-            if (rect) {
-                root.answer(rect.x + "," + rect.y + " " + rect.width + "x" + rect.height);
+            const target = root.windowAt(root.pressX, root.pressY);
+            if (target) {
+                const rect = target.rect;
+                // The radius is the fourth field, so the script can cut the
+                // corners the compositor rounded off.
+                root.answer(rect.x + "," + rect.y + " " + rect.width + "x" + rect.height
+                    + (target.radius > 0 ? " r" + target.radius : ""));
                 return;
             }
             root.cancel();
@@ -474,6 +502,7 @@ Scope {
             y: Math.round(root.highlightRect.y) - 1
             width: Math.round(root.highlightRect.width) + 2
             height: Math.round(root.highlightRect.height) + 2
+            radius: root.highlightRadius > 0 ? root.highlightRadius + 1 : 0
             visible: root.hasHighlight
             color: "transparent"
             border.width: 1
@@ -485,6 +514,7 @@ Scope {
             y: Math.round(root.highlightRect.y)
             width: Math.round(root.highlightRect.width)
             height: Math.round(root.highlightRect.height)
+            radius: root.highlightRadius
             visible: root.hasHighlight
             color: "transparent"
             border.width: 2
@@ -793,6 +823,26 @@ Scope {
                         root.borderSize = Math.round(size);
                 } catch (error) {
                     root.borderSize = 2;
+                }
+            }
+        }
+    }
+
+    // Corner radius of a window frame, used to keep the rounding in a window
+    // capture instead of saving a square block of desktop at the corners.
+    Process {
+        id: roundingProc
+
+        command: ["hyprctl", "-j", "getoption", "decoration:rounding"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const option = JSON.parse(text);
+                    const radius = Number(option.int);
+                    if (isFinite(radius) && radius >= 0)
+                        root.windowRounding = Math.round(radius);
+                } catch (error) {
+                    root.windowRounding = 0;
                 }
             }
         }

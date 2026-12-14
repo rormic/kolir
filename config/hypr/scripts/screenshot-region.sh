@@ -153,11 +153,20 @@ else
 	exit 0
 fi
 
-# region = "X,Y WxH" відносно фокусованого монітора.
+# region = "X,Y WxH" відносно фокусованого монітора, а для знімка вікна ще й
+# " rR" — радіус закруглення кадру вікна. Оверлей додає його, щоб збережений
+# PNG зберіг закруглені кути, а не квадрат із шматками робочого столу.
 x=${region%%,*}
 rest=${region#*,}
 y=${rest%% *}
 size=${rest#* }
+radius=0
+case "$size" in
+*' r'*)
+	radius=${size##* r}
+	size=${size%% r*}
+	;;
+esac
 w=${size%x*}
 h=${size#*x}
 
@@ -172,6 +181,13 @@ if ! digits_only "$x" || ! digits_only "$y" || ! digits_only "$w" || ! digits_on
 	exit 0
 fi
 [ "$w" -gt 0 ] && [ "$h" -gt 0 ] || exit 0
+# Радіус має лишатися в межах половини меншої сторони, інакше маска з'їла б
+# половину кадру.
+if ! digits_only "$radius"; then
+	radius=0
+fi
+max_radius=$(( w < h ? w / 2 : h / 2 ))
+[ "$radius" -le "$max_radius" ] || radius=$max_radius
 
 # slurp повертає логічні координати, а PNG — фізичні пікселі монітора.
 # Розрахунок масштабу відкладено до після вибору: він не має стояти на
@@ -195,11 +211,21 @@ x=$((x * scale))
 y=$((y * scale))
 w=$((w * scale))
 h=$((h * scale))
+radius=$((radius * scale))
 
 if command -v ffmpeg >/dev/null 2>&1; then
 	CROP=$(mktemp --suffix=.png "$TMP_DIR/kolir-screenshot-crop-XXXXXX") || CROP=""
 	if [ -n "$CROP" ]; then
-		if ffmpeg -y -loglevel error -i "$SHOT" -vf "crop=$w:$h:$x:$y" -frames:v 1 "$CROP" 9>&- 2>/dev/null; then
+		# Обрізання області; для вікна додається маска з закругленими кутами.
+		# Alpha рахується лише по відстані до кіл у кутах (прямі краї
+		# лишаються непрозорими), тож on-screen пікселі не змінюються, а кути
+		# стають прозорими — так само, як їх малює композитор.
+		filter="crop=$w:$h:$x:$y"
+		if [ "$radius" -gt 0 ]; then
+			filter="$filter,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)'"
+			filter="$filter:a='255*clip($radius - hypot(max(max($radius-(X+0.5)\,(X+0.5)-(W-$radius))\,0)\,max(max($radius-(Y+0.5)\,(Y+0.5)-(H-$radius))\,0)) + 0.5\,0\,1)'"
+		fi
+		if ffmpeg -y -loglevel error -i "$SHOT" -vf "$filter" -frames:v 1 "$CROP" 9>&- 2>/dev/null; then
 			wl-copy -t image/png < "$CROP" 9>&-
 			save_shot "$CROP"
 		fi
