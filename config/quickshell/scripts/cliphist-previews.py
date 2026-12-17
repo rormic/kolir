@@ -7,8 +7,9 @@ import subprocess
 # the cache has to clean up after itself: previews of entries that cliphist no
 # longer lists are deleted, and only previews that do not exist yet are decoded.
 # Every image entry that is still listed keeps a preview, however deep it sits
-# in the history. Files written by this run are never removed, and the file
-# names / stdout protocol stay unchanged.
+# in the history. Files written by this run are never removed. Newly decoded
+# file names are printed one per line so the shell can invalidate cached image
+# URLs without rebuilding the clipboard model after every refresh.
 outdir = sys.argv[1]
 os.makedirs(outdir, exist_ok=True)
 
@@ -53,6 +54,9 @@ for item_id, item_line in image_lines.items():
             with open(outfile, 'wb') as f:
                 f.write(dec.stdout)
             written.add(f'{item_id}.png')
+
+for name in sorted(written):
+    print(name)
 
 # Prune after decoding, so a failed decode never loses a file that is about to
 # be regenerated. Files written by this run are in `image_lines`, hence already

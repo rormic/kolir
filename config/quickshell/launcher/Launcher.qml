@@ -25,18 +25,31 @@ Scope {
     IpcHandler {
         target: "launcher"
         function toggle(): void {
+            if (!win.visible)
+                search.text = ""
             win.visible = !win.visible
         }
         function close(): void {
             win.visible = false
         }
         function openClipboard(): void {
-            win.visible = true
-            search.text = ";"
+            openWith(";")
         }
         function openWith(query: string): void {
-            win.visible = true
+            // Resolve the mode and final height while the height Behavior is
+            // still disabled. The opening reveal then stays a single
+            // fade/scale instead of growing from the idle 40px card first.
             search.text = query
+            win.searching = query.trim() !== ""
+            if (!win.visible) {
+                win.heightMotionEnabled = false
+                if (win.isClipboardMode)
+                    clipboard.refresh()
+            }
+            // Resolve the mode and its complete binding chain before the first
+            // visible frame, including when the same query is opened again.
+            const initialHeight = win.targetHeight
+            win.visible = initialHeight > 0
         }
         function testSearch(query: string): void {
             const res = SearchLogic.filterApplications(
@@ -50,6 +63,18 @@ Scope {
 
     ClipboardController {
         id: clipboard
+    }
+
+    Connections {
+        target: clipboard
+        function onItemsChanged() {
+            if (win.visible && win.isClipboardMode && !win.heightMotionEnabled) {
+                // Settle the freshly loaded row heights before resize motion is
+                // re-enabled, so the opening reveal cannot retarget mid-way.
+                const settledHeight = win.targetHeight
+                win.heightMotionEnabled = settledHeight > 0
+            }
+        }
     }
 
     // Layout pairs handed to SearchLogic. One short-lived process per shell
@@ -111,6 +136,7 @@ Scope {
 
         // Порожній запит — показуємо лише рядок пошуку
         property bool searching: false
+        property bool heightMotionEnabled: false
 
         // Висота списку за кількістю знайдених елементів (з обмеженням, далі скрол)
         readonly property int maxListHeight: expandedHeight - compactHeight - contentGap - contentBottom
@@ -118,10 +144,12 @@ Scope {
             const items = list.model
             if (!items || items.length === 0) return 0
             let total = 8 // відступи ListView зверху/знизу
-            for (let i = 0; i < items.length; i++)
+            for (let i = 0; i < items.length; i++) {
+                if (i > 0) total += list.spacing
                 total += win.rowHeightFor(items[i])
-            total += Math.max(0, items.length - 1) * list.spacing
-            return Math.min(total, maxListHeight)
+                if (total >= maxListHeight) return maxListHeight
+            }
+            return total
         }
 
         // Калькулятор не потребує списку — тримаємо панель компактною
@@ -333,14 +361,25 @@ Scope {
         }
 
         onVisibleChanged: {
+            heightMotionEnabled = false
             if (visible) {
-                search.text = ""
-                searching = false
+                // Let the mode-specific target height settle before enabling
+                // resize motion again; only opacity and scale reveal a newly
+                // opened launcher. Clipboard mode waits for its fresh model;
+                // later queries still animate its height.
+                if (!isClipboardMode) {
+                    Qt.callLater(() => {
+                        if (visible) heightMotionEnabled = true
+                    })
+                }
                 list.currentIndex = 0
                 noteTarget = null
                 noteError = ""
                 noteBusy = false
-                clipboard.refresh()
+                if (isNoteMode && !noteTargetProc.running)
+                    refreshNoteTarget()
+                if (!isClipboardMode)
+                    clipboard.refresh()
                 search.forceActiveFocus()
             } else {
                 // Згортаємо одразу, поки вікно приховане — без видимого стрибка
@@ -378,7 +417,7 @@ Scope {
             transformOrigin: Item.Top
 
             Behavior on height {
-                enabled: win.visible
+                enabled: win.heightMotionEnabled
                 NumberAnimation {
                     duration: Motion.durationMedium2
                     easing.type: Easing.Bezier
@@ -591,7 +630,7 @@ Scope {
                                 if (typed.startsWith(".")) {
                                     if (win.noteTarget === null && !noteTargetProc.running)
                                         win.refreshNoteTarget()
-                                } else if (SearchLogic.leadingKey(typed, ";", root.layoutMap) !== "") {
+                                } else if (win.visible && SearchLogic.leadingKey(typed, ";", root.layoutMap) !== "") {
                                     clipboard.refresh()
                                 }
                             }
@@ -860,6 +899,7 @@ Scope {
                                 clipboardMode: win.isClipboardMode
                                 isImageClip: win.isClipboardMode && resultRow.modelData.isImage
                                 rowHeight: resultRow.isImageClip ? win.imageRowHeight : win.appRowHeight
+                                previewRevision: clipboard.previewRevision
                                 onActivated: {
                                     list.currentIndex = resultRow.index
                                     if (win.isClipboardMode) {

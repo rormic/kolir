@@ -14,6 +14,7 @@ Item {
     property bool clipboardMode: false
     property bool isImageClip: false
     property int rowHeight: 40
+    property int previewRevision: 0
 
     // Quickshell.iconPath() is an image:// provider that asks QIcon for exactly
     // sourceSize pixels, and QIcon never upscales raster art: a 20 px request
@@ -137,16 +138,16 @@ Item {
             anchors.margins: 6
             fillMode: Image.PreserveAspectFit
             smooth: true
-            // The preview is a full-resolution screenshot decoded by
-            // cliphist-previews.py (up to 2560x1440, ~14 MB of RGBA), so decode
-            // it at the painted slot instead of the original size. cache stays
-            // off on purpose: the file is written by that helper and has to be
-            // re-read from disk when the preview process finishes.
-            cache: false
+            // Decode full-resolution screenshots at the painted slot and off
+            // the UI thread. The revision changes only when the helper really
+            // writes a preview, so later openings reuse the cached image while
+            // a newly written file still gets a fresh URL.
+            asynchronous: true
+            cache: true
             sourceSize: Qt.size(Math.round(width * Screen.devicePixelRatio),
                 Math.round(height * Screen.devicePixelRatio))
             source: (root.isImageClip && root.item.imagePath !== "")
-                ? ("file://" + root.item.imagePath) : ""
+                ? ("file://" + root.item.imagePath + "?v=" + root.previewRevision) : ""
         }
     }
 

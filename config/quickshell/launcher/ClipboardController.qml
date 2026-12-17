@@ -10,6 +10,11 @@ Scope {
     id: root
 
     property var items: []
+    property int previewRevision: 0
+
+    // Warm the model before the first clipboard opening; refresh() still
+    // reconciles it on every open and whenever clipboard mode is entered.
+    Component.onCompleted: refresh()
 
     // ── Автоматичні фонові демони збереження буфера обміну ──
     // Окремо для тексту та зображень з переміщенням дублікатів нагору списку.
@@ -103,12 +108,13 @@ Scope {
         id: imgPreviewProc
         running: false
         command: [ShellPaths.cliphistPreviews, ShellPaths.clipboardPreviewDir]
-        onRunningChanged: {
-            // Після генерації превью — оновлюємо модель щоб Image перемалювалися
-            if (!running) {
-                const items = root.items
-                root.items = []
-                root.items = items
+        stdout: StdioCollector {
+            onStreamFinished: {
+                // The helper prints only newly decoded previews. Advancing the
+                // image URLs on real writes avoids rebuilding the whole list
+                // after every opening and keeps cached previews reusable.
+                if (text.trim() !== "")
+                    root.previewRevision++
             }
         }
     }
