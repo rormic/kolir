@@ -6,8 +6,8 @@
 # Prints the same tab-separated records as list-files.sh, in the order they are
 # found so the picker can show partial results while the worker is still
 # running:
-#   dir<TAB><path>
-#   file<TAB><path>
+#   dir<TAB><path><TAB><mtime><TAB><size>
+#   file<TAB><path><TAB><mtime><TAB><size>
 #
 # Every entry below <directory> whose name contains <query> matches, ignoring
 # case; the query is matched literally (`*`, `?` and `[` are not globs here).
@@ -77,18 +77,20 @@ done
 
 # Escape the glob characters so the typed text is matched literally by -iname.
 pattern=$(printf '%s' "$query" | sed 's/[][*?\\]/\\&/g')
+tab=$(printf '\t')
 
 if [ "$show_hidden" = "1" ]; then
     find "$src" -mindepth 1 \( -type d -o -type f -o -type l \) \
-        -iname "*$pattern*" -print 2>/dev/null
+        -iname "*$pattern*" -printf '%p\t%T@\t%s\n' 2>/dev/null
 else
     # Prune dot entries first so a hidden directory is never descended into.
     find "$src" -mindepth 1 -name '.*' -prune -o \
-        \( -type d -o -type f -o -type l \) -iname "*$pattern*" -print 2>/dev/null
+        \( -type d -o -type f -o -type l \) -iname "*$pattern*" \
+        -printf '%p\t%T@\t%s\n' 2>/dev/null
 fi \
     | {
         count=0
-        while IFS= read -r path; do
+        while IFS="$tab" read -r path mtime size; do
             [ -n "$path" ] || continue
             count=$((count + 1))
             if [ "$count" -gt "$limit" ]; then
@@ -96,9 +98,9 @@ fi \
                 break
             fi
             if [ -d "$path" ]; then
-                printf 'dir\t%s\n' "$path"
+                printf 'dir\t%s\t%s\t%s\n' "$path" "$mtime" "$size"
             else
-                printf 'file\t%s\n' "$path"
+                printf 'file\t%s\t%s\t%s\n' "$path" "$mtime" "$size"
             fi
         done
     }

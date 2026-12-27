@@ -123,6 +123,20 @@ Scope {
     property int fileCount: 0
     property int firstFileIndex: -1
     property int hoveredIndex: -1
+    property bool sortMenuOpen: false
+    property string sortKey: "name"
+    property bool sortDescending: false
+    readonly property var sortOptions: [
+        { key: "name", label: "Name" },
+        { key: "modified", label: "Modified" },
+        { key: "size", label: "Size" },
+    ]
+    readonly property string sortLabel: {
+        for (let i = 0; i < root.sortOptions.length; i++)
+            if (root.sortOptions[i].key === root.sortKey)
+                return root.sortOptions[i].label;
+        return "Name";
+    }
 
     // Hidden entries are filtered by list-files.sh/search-files.sh, not in
     // QML, so the folder listing, the recursive search and the file counter all
@@ -271,6 +285,7 @@ Scope {
         root.nameError = "";
         root.pathError = "";
         root.editingPath = false;
+        root.sortMenuOpen = false;
         root.clearCompletions();
         root.resetSearch();
         root.resetNewFolder();
@@ -345,6 +360,7 @@ Scope {
         root.clearCompletions();
         root.editingPath = false;
         root.pathError = "";
+        root.sortMenuOpen = false;
         root.resetSearch();
         if (pathCheckProc.running) {
             root.pathBusy = false;
@@ -420,6 +436,34 @@ Scope {
         focusTimer.restart();
     }
 
+    function defaultSortDescending(key) {
+        return key === "modified" || key === "size";
+    }
+
+    function setSort(key, descending) {
+        const next = String(key);
+        if (next !== "name" && next !== "modified" && next !== "size")
+            return;
+        const nextDescending = descending === undefined
+            ? root.defaultSortDescending(next) : descending === true;
+        if (root.sortKey === next && root.sortDescending === nextDescending)
+            return;
+        root.sortKey = next;
+        root.sortDescending = nextDescending;
+        root.rebuildModel();
+    }
+
+    function toggleSortDirection() {
+        root.sortDescending = !root.sortDescending;
+        root.rebuildModel();
+    }
+
+    function toggleSortMenu() {
+        root.sortMenuOpen = !root.sortMenuOpen;
+        if (!root.sortMenuOpen)
+            focusTimer.restart();
+    }
+
     // ── Wallpaper mode ───────────────────────────────────────────────────
     function extensionOf(name) {
         const dot = name.lastIndexOf(".");
@@ -453,6 +497,7 @@ Scope {
         root.nameError = "";
         root.pathError = "";
         root.editingPath = false;
+        root.sortMenuOpen = false;
         root.clearCompletions();
         root.resetSearch();
         root.resetNewFolder();
@@ -720,11 +765,15 @@ Scope {
         if (!path)
             return;
         const name = root.displayName(path);
+        const mtime = parseFloat(parts[2] || "0");
+        const size = parseFloat(parts[3] || "0");
         root.allEntries.push({
             kind: kind,
             path: path,
             name: name,
             icon: root.fileIconFor(name, kind === "dir"),
+            mtime: mtime > 0 ? mtime : 0,
+            size: size > 0 ? size : 0,
         });
     }
 
@@ -762,11 +811,15 @@ Scope {
         // others here means the 400-record cap is spent on visible matches.
         if (root.wallpaperMode && !root.matchesWallpaper({ kind: kind, name: base }))
             return;
+        const mtime = parseFloat(parts[2] || "0");
+        const size = parseFloat(parts[3] || "0");
         root.searchResults.push({
             kind: kind,
             path: path,
             name: root.relativeLabel(path),
             icon: root.fileIconFor(base, kind === "dir"),
+            mtime: mtime > 0 ? mtime : 0,
+            size: size > 0 ? size : 0,
         });
     }
 
@@ -786,16 +839,28 @@ Scope {
         scanProc.running = true;
     }
 
-    // Directories first, then files, both alphabetically.  The search worker
-    // streams its matches in find order, so this runs again on every flush.
+    // Directories stay grouped before files.  Within each group the chosen
+    // key orders the entries, with name as the deterministic tie-breaker; a
+    // directory's own inode size is meaningless, so Size keeps them by name.
+    // The search worker streams matches in find order, so this runs again on
+    // every flush.
     function compareEntries(a, b) {
         if (a.kind !== b.kind)
             return a.kind === "dir" ? -1 : 1;
         const left = a.name.toLowerCase();
         const right = b.name.toLowerCase();
-        if (left < right)
-            return -1;
-        return left > right ? 1 : 0;
+        const nameCmp = left < right ? -1 : (left > right ? 1 : 0);
+        if (root.sortKey === "name")
+            return root.sortDescending ? -nameCmp : nameCmp;
+        if (root.sortKey === "size" && a.kind === "dir")
+            return nameCmp;
+        const aValue = root.sortKey === "modified" ? (a.mtime || 0) : (a.size || 0);
+        const bValue = root.sortKey === "modified" ? (b.mtime || 0) : (b.size || 0);
+        if (aValue !== bValue) {
+            const valueCmp = aValue < bValue ? -1 : 1;
+            return root.sortDescending ? -valueCmp : valueCmp;
+        }
+        return nameCmp;
     }
 
     function rebuildModel() {
@@ -1142,6 +1207,8 @@ Scope {
     }
 
     function activateCurrent() {
+        if (root.sortMenuOpen)
+            return;
         // Enter/Goto confirms the Ctrl+clicked set first; with nothing checked
         // it accepts the highlighted tile like a plain click.
         if (root.multiple && root.checkedCount > 0) {
@@ -1378,6 +1445,11 @@ Scope {
     }
 
     function handleEscape() {
+        // The sort menu floats over the panel, so Escape dismisses it first.
+        if (root.sortMenuOpen) {
+            root.sortMenuOpen = false;
+            return;
+        }
         // The inline creation row is the innermost mode: Escape closes it
         // before it clears a search, cancels a path edit or dismisses the
         // panel.
@@ -1464,6 +1536,23 @@ Scope {
             root.setShowHidden(text === "true" || text === "1");
         }
 
+        // Automation/debug hook: selects the grid order.  Accepts a key
+        // (name|modified|size) or key-asc/key-desc; a bare key uses that
+        // field's natural direction (name A-Z, modified newest, size largest).
+        function setSort(value: string): void {
+            let text = String(value).toLowerCase();
+            let descending;
+            if (text.endsWith("-desc")) {
+                descending = true;
+                text = text.slice(0, -5);
+            } else if (text.endsWith("-asc")) {
+                descending = false;
+                text = text.slice(0, -4);
+            }
+            root.setSort(text, descending);
+            root.sortMenuOpen = false;
+        }
+
         function status(): string {
             return JSON.stringify({
                 active: root.active,
@@ -1480,6 +1569,9 @@ Scope {
                 name: root.currentName,
                 input: nameInput.text,
                 showHidden: root.showHidden,
+                sort: root.sortKey,
+                sortDescending: root.sortDescending,
+                sortMenuOpen: root.sortMenuOpen,
                 searching: root.searching,
                 query: root.searchQuery,
                 matches: root.searchActive ? root.fileCount : 0,
@@ -2006,10 +2098,18 @@ Scope {
             }
         }
 
-        // Clicking anywhere outside the panel dismisses it without a choice.
+        // Clicking anywhere outside the panel dismisses it without a choice,
+        // after the sort popup has taken its first dismissal.
         MouseArea {
             anchors.fill: parent
-            onClicked: root.cancel()
+            onClicked: {
+                if (root.sortMenuOpen) {
+                    root.sortMenuOpen = false;
+                    focusTimer.restart();
+                } else {
+                    root.cancel();
+                }
+            }
         }
 
         Item {
@@ -2041,6 +2141,17 @@ Scope {
                     sequence: "Ctrl+Shift+N"
                     enabled: root.active && !root.creatingFolder && !root.wallpaperMode
                     onActivated: root.beginNewFolder()
+                }
+
+                // The sort menu owns Escape even when the clicked pill left
+                // no text field or grid with active focus.
+                Shortcut {
+                    sequence: "Escape"
+                    enabled: root.active && root.sortMenuOpen
+                    onActivated: {
+                        if (root.sortMenuOpen)
+                            root.handleEscape();
+                    }
                 }
 
                 Item {
@@ -2158,6 +2269,12 @@ Scope {
                                     }
 
                                     Keys.onPressed: event => {
+                                        if (root.sortMenuOpen) {
+                                            if (event.key === Qt.Key_Escape)
+                                                root.handleEscape();
+                                            event.accepted = true;
+                                            return;
+                                        }
                                         const count = root.completions.length;
                                         if (event.key === Qt.Key_Down && count > 0) {
                                             root.completionIndex = (root.completionIndex + 1) % count;
@@ -2444,6 +2561,12 @@ Scope {
                                 }
 
                                 Keys.onPressed: event => {
+                                    if (root.sortMenuOpen) {
+                                        if (event.key === Qt.Key_Escape)
+                                            root.handleEscape();
+                                        event.accepted = true;
+                                        return;
+                                    }
                                     if (event.key === Qt.Key_Down) {
                                         root.moveSelection(1);
                                         event.accepted = true;
@@ -2643,6 +2766,12 @@ Scope {
                                 onTextEdited: root.folderError = ""
 
                                 Keys.onPressed: event => {
+                                    if (root.sortMenuOpen) {
+                                        if (event.key === Qt.Key_Escape)
+                                            root.handleEscape();
+                                        event.accepted = true;
+                                        return;
+                                    }
                                     if (event.key === Qt.Key_Escape) {
                                         root.cancelNewFolder();
                                         event.accepted = true;
@@ -2736,7 +2865,15 @@ Scope {
                                     root.nameError = "";
                                 }
 
-                                onAccepted: root.accept()
+                                onAccepted: {
+                                    if (!root.sortMenuOpen)
+                                        root.accept();
+                                }
+
+                                Keys.onPressed: event => {
+                                    if (root.sortMenuOpen && event.key !== Qt.Key_Escape)
+                                        event.accepted = true;
+                                }
 
                                 Keys.onEscapePressed: root.handleEscape()
                             }
@@ -2805,6 +2942,11 @@ Scope {
                     Keys.onEnterPressed: root.activateCurrent()
                     Keys.onEscapePressed: root.handleEscape()
                     Keys.onPressed: event => {
+                        if (root.sortMenuOpen) {
+                            if (event.key !== Qt.Key_Escape)
+                                event.accepted = true;
+                            return;
+                        }
                         if (event.key === Qt.Key_Backspace) {
                             if (root.searching) {
                                 // Backspace edits the query, it does not leave
@@ -3157,6 +3299,27 @@ Scope {
                         }
 
                         Pill {
+                            id: sortPill
+
+                            icon: Icons.sort
+                            iconSize: Dimensions.icon.small
+                            text: root.sortLabel
+                            textSize: Typography.size.labelSmall
+                            trailingIcon: root.sortDescending
+                                ? Icons.arrowDownward : Icons.arrowUpward
+                            horizontalPadding: 12
+                            spacing: 4
+                            active: root.sortMenuOpen
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.toggleSortMenu()
+                            }
+                        }
+
+                        Pill {
                             id: cancelPill
 
                             icon: Icons.close
@@ -3188,6 +3351,189 @@ Scope {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.accept()
+                            }
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: sortDismiss
+
+                    z: 15
+                    anchors.fill: parent
+                    visible: root.sortMenuOpen
+                    onClicked: {
+                        root.sortMenuOpen = false;
+                        focusTimer.restart();
+                    }
+                }
+
+                Surface {
+                    id: sortPopup
+
+                    z: 20
+                    anchors {
+                        right: parent.right
+                        rightMargin: root.contentPadding
+                        bottom: footerBar.top
+                        bottomMargin: 8
+                    }
+                    width: 232
+                    height: sortColumn.implicitHeight + 16
+                    visible: root.sortMenuOpen
+                    radius: Dimensions.radius.medium
+                    surfaceColor: Colors.withAlpha(Colors.surfaceContainerHigh, 0.98)
+                    borderWidth: 1
+                    borderColor: Colors.withAlpha(Colors.primary, 0.35)
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onPressed: mouse => mouse.accepted = true
+                    }
+
+                    Column {
+                        id: sortColumn
+
+                        anchors {
+                            fill: parent
+                            margins: 8
+                        }
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            leftPadding: 8
+                            text: "Sort by"
+                            color: Colors.onSurfaceVariant
+                            font.family: Typography.barFont
+                            font.pixelSize: Typography.size.labelSmall
+                            font.weight: Typography.weight.bold
+                        }
+
+                        Repeater {
+                            model: root.sortOptions
+
+                            delegate: Rectangle {
+                                id: sortOptionRow
+
+                                required property var modelData
+                                required property int index
+
+                                readonly property bool selected: root.sortKey === modelData.key
+
+                                width: sortColumn.width
+                                height: 34
+                                radius: Dimensions.radius.small
+                                color: sortOptionRow.selected
+                                    ? Colors.surfaceContainerHighest
+                                    : sortOptionHover.hovered
+                                        ? Colors.stateLayer(Colors.onSurface, 0.08)
+                                        : "transparent"
+
+                                HoverHandler {
+                                    id: sortOptionHover
+                                }
+
+                                Row {
+                                    anchors {
+                                        fill: parent
+                                        leftMargin: 8
+                                        rightMargin: 8
+                                    }
+                                    spacing: 8
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - sortOptionCheck.width - parent.spacing
+                                        text: sortOptionRow.modelData.label
+                                        color: sortOptionRow.selected
+                                            ? Colors.primary : Colors.onSurface
+                                        font.family: Typography.barFont
+                                        font.pixelSize: Typography.size.labelSmall
+                                        font.weight: sortOptionRow.selected
+                                            ? Typography.weight.bold : Typography.weight.regular
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        id: sortOptionCheck
+
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: Icons.check
+                                        visible: sortOptionRow.selected
+                                        color: Colors.primary
+                                        font.family: Typography.iconFont
+                                        font.pixelSize: Dimensions.icon.small
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (root.sortKey !== sortOptionRow.modelData.key)
+                                            root.setSort(sortOptionRow.modelData.key,
+                                                root.defaultSortDescending(
+                                                    sortOptionRow.modelData.key));
+                                        root.sortMenuOpen = false;
+                                        focusTimer.restart();
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 1
+                            color: Colors.withAlpha(Colors.outlineVariant, 0.25)
+                        }
+
+                        Rectangle {
+                            id: sortDirectionRow
+
+                            width: sortColumn.width
+                            height: 34
+                            radius: Dimensions.radius.small
+                            color: sortDirectionHover.hovered
+                                ? Colors.stateLayer(Colors.onSurface, 0.08)
+                                : "transparent"
+
+                            HoverHandler {
+                                id: sortDirectionHover
+                            }
+
+                            Row {
+                                anchors {
+                                    fill: parent
+                                    leftMargin: 8
+                                    rightMargin: 8
+                                }
+                                spacing: 8
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.sortDescending
+                                        ? Icons.arrowDownward : Icons.arrowUpward
+                                    color: Colors.primary
+                                    font.family: Typography.iconFont
+                                    font.pixelSize: Dimensions.icon.small
+                                }
+
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.sortDescending ? "Descending" : "Ascending"
+                                    color: Colors.onSurface
+                                    font.family: Typography.barFont
+                                    font.pixelSize: Typography.size.labelSmall
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.toggleSortDirection()
                             }
                         }
                     }

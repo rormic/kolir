@@ -4,11 +4,13 @@
 # Usage: list-files.sh <directory> [show-hidden]
 #
 # Prints one tab-separated record per entry:
-#   dir<TAB><path>
-#   file<TAB><path>
+#   dir<TAB><path><TAB><mtime><TAB><size>
+#   file<TAB><path><TAB><mtime><TAB><size>
 #
-# Directories (including symlinks that point at directories) come first, then
-# files, each group sorted with LC_ALL=C.  `show-hidden` is `1` (the default,
+# `mtime` is seconds since the epoch (fractional from find) and `size` is the
+# inode size in bytes, so the picker can sort by date or size without another
+# process.  Directories (including symlinks that point at directories) come
+# first, then files, each group sorted with LC_ALL=C.  `show-hidden` is `1` (the default,
 # kept for older callers) or `0`; with `0` every entry whose name starts with a
 # dot is dropped, so the picker's "Show hidden files" checkbox controls the
 # filter here instead of scanning ~/.cache into the grid.  The picker passes
@@ -65,32 +67,35 @@ for pid in $pids; do
     kill "$pid" 2>/dev/null || true
 done
 
+tab=$(printf '\t')
+
 # Real directories first.  `-not -name '.*'` is the hidden filter; both find
 # calls are duplicated per branch so the pattern is always a quoted argument
-# and never glob-expanded by the shell.
+# and never glob-expanded by the shell.  The path leads the record so the
+# LC_ALL=C sort keeps ordering by path while the metadata rides after it.
 if [ "$show_hidden" = "1" ]; then
-    find "$src" -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null
+    find "$src" -mindepth 1 -maxdepth 1 -type d -printf '%p\t%T@\t%s\n' 2>/dev/null
 else
-    find "$src" -mindepth 1 -maxdepth 1 -type d -not -name '.*' -print 2>/dev/null
+    find "$src" -mindepth 1 -maxdepth 1 -type d -not -name '.*' -printf '%p\t%T@\t%s\n' 2>/dev/null
 fi \
     | LC_ALL=C sort \
-    | while IFS= read -r path; do
+    | while IFS="$tab" read -r path mtime size; do
         [ -n "$path" ] || continue
-        printf 'dir\t%s\n' "$path"
+        printf 'dir\t%s\t%s\t%s\n' "$path" "$mtime" "$size"
     done
 
 # Everything else.  `-d` follows symlinks, so a link to a folder is navigable.
 if [ "$show_hidden" = "1" ]; then
-    find "$src" -mindepth 1 -maxdepth 1 ! -type d -print 2>/dev/null
+    find "$src" -mindepth 1 -maxdepth 1 ! -type d -printf '%p\t%T@\t%s\n' 2>/dev/null
 else
-    find "$src" -mindepth 1 -maxdepth 1 ! -type d -not -name '.*' -print 2>/dev/null
+    find "$src" -mindepth 1 -maxdepth 1 ! -type d -not -name '.*' -printf '%p\t%T@\t%s\n' 2>/dev/null
 fi \
     | LC_ALL=C sort \
-    | while IFS= read -r path; do
+    | while IFS="$tab" read -r path mtime size; do
         [ -n "$path" ] || continue
         if [ -d "$path" ]; then
-            printf 'dir\t%s\n' "$path"
+            printf 'dir\t%s\t%s\t%s\n' "$path" "$mtime" "$size"
         else
-            printf 'file\t%s\n' "$path"
+            printf 'file\t%s\t%s\t%s\n' "$path" "$mtime" "$size"
         fi
     done
