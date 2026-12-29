@@ -694,7 +694,7 @@ Scope {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: win.mathResult ? ("= " + win.mathResult.result) : ""
+                                text: win.mathResult ? ("= " + win.mathResult.display) : ""
                                 color: Colors.primary
                                 font.family: Typography.launcherFont
                                 font.pixelSize: Typography.size.titleSmall

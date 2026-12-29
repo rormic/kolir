@@ -184,6 +184,34 @@ function matchesText(text, queryText, layouts) {
     return false
 }
 
+// Groups the integer digits of a plain or scientific number string with commas
+// for display: "38654020.1912" -> "38,654,020.1912". The sign and any exponent
+// stay untouched.
+function groupThousands(text) {
+    let sign = ""
+    let body = String(text)
+    if (body.startsWith("-")) {
+        sign = "-"
+        body = body.substring(1)
+    }
+    let exponent = ""
+    const eIdx = body.search(/[eE]/)
+    if (eIdx !== -1) {
+        exponent = body.substring(eIdx)
+        body = body.substring(0, eIdx)
+    }
+    const dot = body.indexOf(".")
+    const intPart = dot === -1 ? body : body.substring(0, dot)
+    const fracPart = dot === -1 ? "" : body.substring(dot)
+    if (!/^\d+$/.test(intPart)) return sign + body + exponent
+    let grouped = ""
+    for (let i = 0; i < intPart.length; i++) {
+        if (i > 0 && (intPart.length - i) % 3 === 0) grouped += ","
+        grouped += intPart.charAt(i)
+    }
+    return sign + grouped + fracPart + exponent
+}
+
 // Безпечна функція математичного калькулятора
 function evalMath(input) {
     if (!input) return null
@@ -217,6 +245,7 @@ function evalMath(input) {
             return {
                 expr: s,
                 result: formatted,
+                display: groupThousands(formatted),
                 num: res
             }
         }
